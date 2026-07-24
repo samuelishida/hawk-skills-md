@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Read(//c/Users/samue/.claude/**)",
+      "Read(//c/Users/samue/**)",
+      "Read(//c/Users/samue/.config/opencode/**)",
+      "Read(//c/Users/samue/.config/**)",
+      "Bash(echo $APPDATA)",
+      "Read(//e/Code/hawk-skills-main/**)"
+    ]
+  }
+}
