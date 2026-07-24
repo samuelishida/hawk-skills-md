@@ -26,13 +26,13 @@ Opinionated [Claude Code](https://claude.com/claude-code) skills for shipping re
 One line:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hawkyre/hawk-skills/main/install.sh | bash
+curl -fsSL https://gitlab.com/samuelishida/hawk-skills-md/-/raw/main/install.sh | bash
 ```
 
 Or pick which skills you want:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hawkyre/hawk-skills/main/install.sh | bash -s -- --select
+curl -fsSL https://gitlab.com/samuelishida/hawk-skills-md/-/raw/main/install.sh | bash -s -- --select
 ```
 
 ```
