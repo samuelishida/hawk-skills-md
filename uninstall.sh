@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # hawk-skills — uninstaller
-# https://github.com/hawkyre/hawk-skills
+# https://gitlab.com/samuelishida/hawk-skills-md
 #
 # Removes hawk-skills installations from ~/.claude/skills/.
 #
@@ -18,7 +18,7 @@
 
 set -euo pipefail
 
-REPO="hawkyre/hawk-skills"
+REPO="samuelishida/hawk-skills-md"
 
 # ─── colors ────────────────────────────────────────────────────────────────────
 
@@ -142,7 +142,7 @@ fi
 
 if [[ -z "$SCRIPT_DIR" || ! -d "$SCRIPT_DIR/skills" ]]; then
   fail "uninstall.sh must be run from a hawk-skills checkout (skills/ not found)"
-  sub "clone https://github.com/${REPO} and run ./uninstall.sh from inside"
+  sub "clone https://gitlab.com/${REPO} and run ./uninstall.sh from inside"
   exit 1
 fi
 
@@ -529,7 +529,7 @@ else
   lines+=(
     ""
     "${BOLD}Reinstall${RESET}  ${DIM}./install.sh${RESET}"
-    "${BOLD}Docs${RESET}       ${DIM}https://github.com/${REPO}${RESET}"
+    "${BOLD}Docs${RESET}       ${DIM}https://gitlab.com/${REPO}${RESET}"
   )
   if [[ -n "$sl_line" ]]; then
     lines+=("" "$sl_line")

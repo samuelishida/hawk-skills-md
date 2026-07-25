@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # hawk-skills — opinionated Claude Code skills
-# https://github.com/hawkyre/hawk-skills
+# https://gitlab.com/samuelishida/hawk-skills-md
 #
 # Quick install (no clone required):
-#   curl -fsSL https://raw.githubusercontent.com/hawkyre/hawk-skills/main/install.sh | bash
+#   curl -fsSL https://gitlab.com/samuelishida/hawk-skills-md/-/raw/main/install.sh | bash
 #
 # With flags:
 #   curl -fsSL .../install.sh | bash -s -- --select         # interactive picker
@@ -18,9 +18,9 @@
 
 set -euo pipefail
 
-REPO="hawkyre/hawk-skills"
+REPO="samuelishida/hawk-skills-md"
 BRANCH="main"
-TARBALL_URL="https://codeload.github.com/${REPO}/tar.gz/refs/heads/${BRANCH}"
+TARBALL_URL="https://gitlab.com/${REPO}/-/archive/${BRANCH}/${REPO}-${BRANCH}.tar.gz"
 
 # ─── colors ────────────────────────────────────────────────────────────────────
 
@@ -163,7 +163,7 @@ ${BOLD}Usage${RESET}
   ./install.sh --no-statusline       skip the statusline prompt
 
 ${BOLD}Remote (no clone required)${RESET}
-  curl -fsSL https://raw.githubusercontent.com/${REPO}/${BRANCH}/install.sh | bash
+  curl -fsSL https://gitlab.com/${REPO}/-/raw/main/install.sh | bash
 
 EOF
       exit 0
@@ -196,7 +196,7 @@ else
   TMPDIR_CLEANUP="$(mktemp -d -t hawk-skills.XXXXXX)"
   curl -fsSL "$TARBALL_URL" -o "$TMPDIR_CLEANUP/repo.tar.gz" &
   curl_pid=$!
-  spinner "$curl_pid" "Fetching from github.com/${REPO}@${BRANCH}…"
+  spinner "$curl_pid" "Fetching from gitlab.com/${REPO}@${BRANCH}…"
   if ! wait "$curl_pid"; then
     fail "could not download $TARBALL_URL"
     exit 1
@@ -715,7 +715,7 @@ else
     ""
     "${BOLD}Try${RESET}   ${CYAN}/${prefix}coding-process${RESET}  ${CYAN}/${prefix}plan-small${RESET}  ${CYAN}/${prefix}code-audit${RESET}"
     "${BOLD}Read${RESET}  ${DIM}~/.claude/skills/${prefix}<name>/SKILL.md${RESET}"
-    "${BOLD}Docs${RESET}  ${DIM}https://github.com/${REPO}${RESET}"
+    "${BOLD}Docs${RESET}  ${DIM}https://gitlab.com/${REPO}${RESET}"
   )
   if [[ -n "$sl_line" ]]; then
     lines+=("" "$sl_line")
