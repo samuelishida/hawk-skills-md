@@ -67,6 +67,15 @@ skill orchestrates.
       - Relevant `.agents/common-mistakes/` content pasted inline
       - One-line context: `Chunk N of M; files: <count>; layer: <layer>.`
 
+      **Deterministic fallback.** If a specialist returns empty or
+      unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do
+      NOT retry it more than once. Run its lens deterministically
+      instead — `rg` its anti-pattern signals over the chunk and
+      promote each match to FIX/NOTE/QUESTION. See
+      `code-audit/SKILL.md` → "Deterministic fallback" for the
+      per-domain signal table. A chunk audit never dies because a
+      model call failed.
+
    c. **Merge per chunk** the same way `code-audit` merges (dedupe by
       `path:line`, attach overlapping reasoning).
 

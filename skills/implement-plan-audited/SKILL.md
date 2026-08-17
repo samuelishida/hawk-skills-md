@@ -216,7 +216,17 @@ Skip any role not in the triage subset.
 is a *skill*, not a subagent — it has no entry in `~/.claude/agents/`
 and the Agent tool will reject it. The audit-* subagents are the
 only callable specialists; this skill is calling them directly here
-in place of invoking `/code-audit`. The agent body owns the role,
+in place of invoking `/code-audit`.
+
+**Deterministic fallback.** If a specialist returns empty or
+unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do NOT
+retry it more than once. Run its lens deterministically instead — `rg`
+its anti-pattern signals over the checkpoint diff and promote each
+match to FIX/NOTE/QUESTION. See `code-audit/SKILL.md` → "Deterministic
+fallback" for the per-domain signal table. A checkpoint audit never
+dies because a model call failed.
+
+The agent body owns the role,
 anti-bias contract, verification rule, and output schema. The
 orchestrator's per-call user prompt contains only:
 

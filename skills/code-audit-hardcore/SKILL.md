@@ -82,7 +82,17 @@ proper error paths, modern API usage.
 When fanning out, call the `audit-*` subagents directly — the same
 concrete `Agent(subagent_type="audit-logic", …)` etc. listed in
 `code-audit/SKILL.md`. **Do NOT call `Agent(subagent_type="code-audit", …)`** —
-`code-audit` is a skill, not a subagent. Append this block to the
+`code-audit` is a skill, not a subagent.
+
+**Deterministic fallback.** If a specialist returns empty or
+unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do NOT
+retry it more than once. Run its lens deterministically instead — `rg`
+its anti-pattern signals over the diff and promote each match to
+FIX/NOTE/QUESTION. See `code-audit/SKILL.md` → "Deterministic
+fallback" for the per-domain signal table. The audit completes either
+way; a model-call failure never kills it.
+
+Append this block to the
 standard `code-audit` user prompt:
 
 ```
