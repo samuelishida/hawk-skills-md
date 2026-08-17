@@ -139,6 +139,11 @@ better than the average of its surroundings, not to match the average.
    big-output recipe are already in the agent's system prompt and
    must NOT be repeated.
 
+   **If a specialist comes back empty or unparseable, do NOT keep
+   retrying** — after one tighter-prompt retry, run its deterministic
+   signal checks instead (see *Deterministic fallback* below). The
+   audit completes either way.
+
 5. **Merge the outputs**:
    - Concatenate every specialist's FIX list.
    - Dedupe by `path:line` + similar issue text. When two specialists
@@ -166,6 +171,37 @@ better than the average of its surroundings, not to match the average.
      capturing output:
      `<check-cmd> > /tmp/hawk-code-audit-check.log 2>&1`, then
      `rg -n 'error|warning|fail|FAIL' /tmp/hawk-code-audit-check.log | head -50`. If it fails, fix the breakage (max 3 attempts) before reporting back.
+
+## Deterministic fallback (when a specialist returns nothing)
+
+A specialist subagent that returns **empty or unparseable** output
+(no `## FIX` / `## NOTE` / `## QUESTION` blocks, or a triage reply
+without a valid `tier:` line) is a failure of the model call, **not**
+of the audit. Do not retry it more than once with a tighter prompt.
+On failure, run that specialist's lens **deterministically** — grep
+for its known anti-patterns directly over the diff capture and promote
+each match to a FIX or NOTE. The audit still completes.
+
+### Deterministic signal checks (`rg` over the diff capture)
+
+| Domain | Signals to grep (each match → FIX unless noted) |
+|--------|------------------------------------------------|
+| **Logic** | bare `except:` (swallows errors), `while True` with no `break`, unguarded division `x / y` / `x // y` (0-able), `[0]` / `.next()` / `len() - 1` before an empty-check, `range(n + 1)` off-by-one risk, `except Exception: pass` |
+| **Security** | `eval(` / `exec(` / `os.system(` / `shell=True`, SQL built by string interpolation (`f"SELECT … {` , `%` / `.format(` on a query), `==` compared against a secret/PIN (no `hmac.compare_digest`), `pickle.loads`, `yaml.load(` without `Loader=`, hardcoded `password` / `secret` / `token` / `api_key` literals |
+| **Simplification** | nesting deeper than 4 levels (`for`/`if`/`try`), duplicated blocks, unused imports/vars, commented-out code |
+| **Architecture** | `global ` mutation, module-level mutable singleton, circular-import pairs, one module mixing DB/API/UI layers |
+
+Promote by this rule: a match whose fix is unambiguous from the
+pattern → **FIX**; a match that needs human judgment or verification
+against out-of-scope code → **NOTE**; a match that requires the user
+to decide → **QUESTION**. Then feed these through the normal merge,
+verify, and report pipeline. A specialist's model call may fail; the
+audit never silently dies.
+
+Use the LLM specialist only when it returns parseable output —
+deterministic checks are the floor. The parallel-subagent shape stays
+when the model works; the deterministic fallback is the resilience
+that keeps the audit running when it doesn't.
 
 ## Specialist user-prompt template
 
