@@ -53,7 +53,7 @@ To remove what you installed, run `./uninstall.sh` from a checkout — interacti
 
 ## The idea: blind, parallel, independent subagents
 
-Most of the heavy skills here fan out to subagents that work **in parallel**, with a deliberately **narrow brief**, and **no context on the overall goal**. They don't read the plan. They don't know what feature this is. They see only the code, the standards, and their specialist brief.
+Most of the heavy skills here review with a **deterministic main path**: `rg` anti-pattern checks over the diff, run first and always, which own the findings. The `audit-*` subagents are optional **context gatherers** that work **in parallel**, with a deliberately **narrow brief**, and **no context on the overall goal**. They don't read the plan. They don't know what feature this is. They see only the code, the standards, and their specialist brief, and report raw observations back to the orchestrator.
 
 > A reviewer who knows the goal will rationalize the implementation toward the goal.
 > A reviewer who only has the diff and a specialist brief evaluates the code on its own merits.
@@ -66,15 +66,21 @@ Most of the heavy skills here fan out to subagents that work **in parallel**, wi
                          ▼
                 ┌─────────────────┐
                 │  audit-triage   │  ← haiku, ~1-2s
-                │ (light/std/deep)│    classifies scope, picks subset
+                │ (light/std/deep)│    classifies scope, picks domains
                 └────────┬────────┘
                          │
-        ┌────────┬───────┼───────┬────────┐
-        ▼        ▼       ▼       ▼        ▼
+                         ▼
+                ┌──────────────────────────────┐
+                │  deterministic `rg` checks   │  ← main path, always runs,
+                │  (logic/security/simp/arch)  │    owns the findings
+                └────────┬─────────────────────┘
+                         │
+        ┌────────┬───────┼───────┬────────┐   (optional context
+        ▼        ▼       ▼       ▼        ▼    gatherers, parallel)
    ┌───────┐ ┌──────┐ ┌─────┐ ┌──────┐ ┌──────┐
-   │ logic │ │ sec  │ │simp │ │rsrch │ │ arch │  ← sonnet, parallel,
-   └───┬───┘ └──┬───┘ └──┬──┘ └──┬───┘ └──┬───┘    fresh sessions,
-       │        │        │        │        │       no plan, no goal
+   │ logic │ │ sec  │ │simp │ │rsrch │ │ arch │  ← sonnet, fresh sessions,
+   └───┬───┘ └──┬───┘ └──┬──┘ └──┬───┘ └──┬───┘    no plan, no goal
+       │        │        │        │        │
        └────────┴────────┼────────┴────────┘
                          ▼
                    ┌───────────┐
@@ -95,8 +101,8 @@ Each specialist is its own `audit-*` subagent file under
 | 5   | **`audit-architecture`** | layer separation, file placement, import direction, type-safety, public API stability                                      |
 
 Plus **`audit-triage`** — a haiku-powered classifier that reads the
-diff and picks the specialist subset for the job. Light tasks get 2
-specialists; risky ones get all five. The triage decision is
+diff and picks the domain subset for the job. Light tasks get 2
+domains; risky ones get all five. The triage decision is
 internal — you don't see it unless you ask.
 
 The same pattern is reused by `code-audit-hardcore`,
@@ -120,18 +126,18 @@ agent for their self-review pass — same shape, plan-shaped brief.
 | Skill                                                              | Job                                                                                                                                              |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`implement-plan`](skills/implement-plan/SKILL.md)                 | Execute an approved plan, increment by increment. Runs independent increments in parallel.                                                       |
-| [`implement-plan-audited`](skills/implement-plan-audited/SKILL.md) | Same, but the `audit-*` specialists run at strategic checkpoints (after a few S, two M, or one L — annotated into the plan up front). `audit-triage` right-sizes per checkpoint. `mode=auto` runs unattended for hours; falls back to manual on repeated failure. |
+| [`implement-plan-audited`](skills/implement-plan-audited/SKILL.md) | Same, but deterministic `rg` anti-pattern checks run at strategic checkpoints (after a few S, two M, or one L — annotated into the plan up front), with `audit-*` subagents gathering context. `audit-triage` right-sizes per checkpoint. `mode=auto` runs unattended for hours; falls back to manual on repeated failure. |
 
 ### Quality
 
 | Skill                                                        | Job                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`code-audit`](skills/code-audit/SKILL.md)                   | Blind specialists in parallel; subset chosen by `audit-triage`. `mode=report` (default) or `cleanup`. `tier=auto\|light\|standard\|deep` to right-size or force the specialist subset.                                        |
+| [`code-audit`](skills/code-audit/SKILL.md)                   | Deterministic `rg` anti-pattern checks (main path); optional `audit-*` subagents gather context. `mode=report` (default) or `cleanup`. `tier=auto\|light\|standard\|deep` to right-size or force the domain subset.                                        |
 | [`code-audit-hardcore`](skills/code-audit-hardcore/SKILL.md) | Same scope as `code-audit`, expanded to tangibly-related code (setup, wiring, siblings). Always-improve posture: when there's a choice between leaving relevant code as-is and improving it, it improves. Big refactors route through `/plan-small` or `/plan-large`. |
 | [`fix-bug`](skills/fix-bug/SKILL.md)                         | Hypothesis-first root cause analysis. Always considers online research at the hypothesis stage; applies it when triggers match (third-party error, library used <3 times, version-specific behavior, "should work per docs"). |
 | [`refactor`](skills/refactor/SKILL.md)                       | One-dimension refactors: readability, modularity, performance, type safety, dedup.                                                                                                                                            |
 | [`remove-code`](skills/remove-code/SKILL.md)                 | Trace-then-delete for features, dead code, dropped deps.                                                                                                                                                                      |
-| [`review-large-pr`](skills/review-large-pr/SKILL.md)         | Chunked parallel review of 30+ file PRs.                                                                                                                                                                                      |
+| [`review-large-pr`](skills/review-large-pr/SKILL.md)         | Chunked review of 30+ file PRs (deterministic `rg` checks per chunk, optional gatherers).                                                                                                                                    |
 
 ### Discovery & meta
 
@@ -140,6 +146,12 @@ agent for their self-review pass — same shape, plan-shaped brief.
 | [`learn-system`](skills/learn-system/SKILL.md)   | Explore and explain a system — entry points, mental model, traced scenarios.     |
 | [`design-master`](skills/design-master/SKILL.md) | Design system from first principles — color, typography, spacing, motion.        |
 | [`init-phoenix`](skills/init-phoenix/SKILL.md)   | Bootstrap a Docker-based Phoenix project with the BEAM/macOS gotchas pre-solved. |
+
+### Compounding
+
+| Skill                                        | Job                                                                                                                              |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| [`compound`](skills/compound/SKILL.md)       | Closes the Plan→Work→Review→Compound loop. Deterministically extracts learnings (the three golden questions) into `.agents/learnings/` so the next plan starts smarter. Auto-runs at the end of `implement-plan` / `implement-plan-audited`. |
 
 ### Git
 
@@ -159,6 +171,7 @@ Once installed, just type:
 /code-audit-hardcore  ← aggressive cleanup of the changes + tangibly-related code
 /implement-plan-audited mode=auto   ← hours of unattended execution
 /fix-bug              ← hypothesis-first bug fix
+/compound             ← capture learnings after a completed cycle
 ```
 
 Read any skill's full prompt at `~/.claude/skills/<name>/SKILL.md`. Fork it, change anything you don't like.
@@ -172,6 +185,7 @@ These skills assume three lightweight conventions:
 | `.plans/<slug>/plan.md`    | Plan files. `plan-*` writes them; `implement-plan*` reads them.              |
 | `.agents/standards/`       | Your house conventions. Skills look up `index.yml` and read what's relevant. |
 | `.agents/common-mistakes/` | Repo-specific gotchas. Same lookup pattern.                                  |
+| `.agents/learnings/`       | Compounded knowledge. `compound` writes them; `plan-*`/`implement-*` read them. Same `index.yml` lookup pattern. |
 
 The `index.yml` files are plain YAML with topic → file mappings. Bootstrap them empty; the skills will tell you when they want one.
 
@@ -224,6 +238,16 @@ bullet so the subagent applies the recipe to its own commands.
 Files are prefixed `hawk-<skill>-` so a session can prune with
 `rm -f /tmp/hawk-*` when finished.
 
+### Calling models via Ollama
+
+When a task requires calling a model via Ollama, follow these rules:
+
+- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
+- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
+- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
+- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+
 ## Layout
 
 ```
@@ -242,6 +266,7 @@ hawk-skills/
     ├── code-audit/SKILL.md
     ├── code-audit-hardcore/SKILL.md
     ├── coding-process/SKILL.md
+    ├── compound/SKILL.md
     └── ...
 ```
 

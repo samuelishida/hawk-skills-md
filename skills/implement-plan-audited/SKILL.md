@@ -1,30 +1,29 @@
 ---
 name: implement-plan-audited
-description: Execute a plan increment-by-increment with the audit-* specialists running independently at strategic checkpoints. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits.
+description: Execute a plan increment-by-increment with deterministic `rg` anti-pattern checks as the main audit path at strategic checkpoints, and audit-* subagents gathering extra context. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits.
 ---
 
 # Implement Plan (Audited)
 
-Same execution shape as `implement-plan`, with one addition: at
-strategic **audit checkpoints** (not after every increment), the
-`audit-*` specialist subagents run in parallel against the cumulative
-diff since the previous checkpoint and either auto-apply their fixes
-(auto mode) or surface them for user review (manual mode). The
-specialist subset is decided per checkpoint by `audit-triage`.
+Same execution shape as `implement-plan`, plus strategic **audit
+checkpoints**: at annotated increments (not after every one), the
+deterministic `rg` anti-pattern checks run against the cumulative diff
+since the previous checkpoint (the main path), with `audit-*`
+subagents gathering extra context. The orchestrator classifies the
+findings and auto-applies fixes (auto mode) or surfaces them for
+review (manual mode). The domain subset is decided per checkpoint by
+`audit-triage`.
 
 Checkpoints are computed and written into the plan file before
-execution starts, so audits happen after a few small increments, after
-two medium increments, after a single large increment, etc. — not after
-every single increment. A 10-increment plan typically gets ~3 audits,
-not 10.
+execution starts — after a few small increments, two mediums, one
+large, etc. A 10-increment plan typically gets ~3 audits, not 10.
 
-The specialists are independent and blind. They do not read the plan,
-the increment text, or the user's goal. They see only the diff and
-their specialist brief — see `code-audit/SKILL.md` for the
-orchestration shape and the agent files in `~/.claude/agents/audit-*.md`
-for the briefs and anti-bias contracts. That blindness is the point:
-an audit that knows the plan defends the plan; an audit that only sees
-the code evaluates the code.
+The `audit-*` gatherers are independent and blind: they do not read
+the plan, the increment text, or the user's goal — only the diff and
+their specialist brief. See `code-audit/SKILL.md` for the orchestration
+shape and `~/.claude/agents/audit-*.md` for the briefs. That blindness
+is the point: an audit that knows the plan defends it; one that only
+sees the code evaluates it.
 
 ## When to use this skill vs `implement-plan`
 
@@ -43,7 +42,7 @@ the code evaluates the code.
 - `mode=manual|auto` — default `manual`.
 - `tier=auto|light|standard|deep` — default `auto`. Passed through to
   each checkpoint audit. `auto` calls `audit-triage` per checkpoint
-  and lets it pick the specialist subset for that checkpoint's diff.
+  and lets it pick the domain subset for that checkpoint's diff.
   Explicit values force the same tier on every checkpoint. See
   `code-audit/SKILL.md` for the static tier→specialist mapping.
   Replaces the old `agents=full|light` knob.
@@ -54,7 +53,9 @@ the code evaluates the code.
 ### Step 0 — Locate and load the plan
 
 Same as `implement-plan` — read the plan file, match standards and
-common mistakes, summarize to the user.
+common mistakes, summarize to the user. Also read relevant learnings
+from `.agents/learnings/` (read `index.yml`, then the files whose
+`Reuse` mentions this plan's files/domains).
 
 ### Step 1 — Bootstrap context
 
@@ -141,7 +142,7 @@ For each increment in dependency order:
    `**Audit checkpoint:** yes`:
    - **Audit** on the cumulative diff since the previous checkpoint
      (or the pre-execution ref captured in Step 1, for the first
-     checkpoint) — see Step 3 below. Specialist subset is decided
+     checkpoint) — see Step 3 below. Domain subset is decided
      per checkpoint by `audit-triage`.
    - **Reconcile** — see Step 4.
    - Append at most a one-line audit note under the checkpoint
@@ -158,7 +159,7 @@ For each increment in dependency order:
 Manual/user-driven increments (e.g. "hand-write context and verify in
 prod") are marked `blocked-on-user` and skipped, regardless of mode.
 
-### Step 3 — Launch the audit specialists
+### Step 3 — Run the checkpoint audit
 
 At a checkpoint, capture the **cumulative diff** since the previous
 checkpoint ref (or the pre-execution ref for the first checkpoint).
@@ -171,11 +172,11 @@ git diff --name-only <prev_checkpoint_ref>..HEAD > /tmp/hawk-implement-plan-audi
 git diff <prev_checkpoint_ref>..HEAD -- <path> > /tmp/hawk-implement-plan-audited-diff-<ckpt>-<file-slug>.patch 2>&1
 ```
 
-Specialist user prompts receive narrowed `rg -n` slices from the
+Gatherer user prompts receive narrowed `rg -n` slices from the
 per-file captures, never the full cumulative diff.
 
 **Per-checkpoint triage** (when `tier=auto`, the default). Before
-fanning out, call:
+reviewing, call:
 
 ```
 Agent(subagent_type="audit-triage", prompt=<scope, signals>)
@@ -183,7 +184,7 @@ Agent(subagent_type="audit-triage", prompt=<scope, signals>)
 
 Input: the checkpoint's file list, scope stats (lines +/-, layers
 spanned, increments covered), and the narrowed risk-signal greps.
-The agent returns a tier and specialist subset **for this checkpoint
+The agent returns a tier and domain subset **for this checkpoint
 only** — different checkpoints in the same run can legitimately land
 on different tiers. Triage decision is internal; record it in the
 per-checkpoint audit note (e.g. `audit: 3 small fixes applied, 0
@@ -198,8 +199,8 @@ empty subset, or no response): fall back to `tier=standard` for this
 checkpoint and continue. Auto mode does **not** stop on a malformed
 triage — bias is up.
 
-**Fan out the specialists in parallel** — one message, one Agent call
-per role in the triaged subset. Use the concrete agent names so
+**Fan out the context gatherers in parallel** — one message, one Agent
+call per role in the triaged subset. Use the concrete agent names so
 install-time prefix rewriting stays consistent:
 
 ```
@@ -215,16 +216,19 @@ Skip any role not in the triage subset.
 **Do NOT call `Agent(subagent_type="code-audit", …)`.** `code-audit`
 is a *skill*, not a subagent — it has no entry in `~/.claude/agents/`
 and the Agent tool will reject it. The audit-* subagents are the
-only callable specialists; this skill is calling them directly here
+only callable gatherers; this skill is calling them directly here
 in place of invoking `/code-audit`.
 
-**Deterministic fallback.** If a specialist returns empty or
-unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do NOT
-retry it more than once. Run its lens deterministically instead — `rg`
-its anti-pattern signals over the checkpoint diff and promote each
-match to FIX/NOTE/QUESTION. See `code-audit/SKILL.md` → "Deterministic
-fallback" for the per-domain signal table. A checkpoint audit never
-dies because a model call failed.
+**Deterministic review is the main path.** Run the `rg` anti-pattern
+signal checks over the checkpoint diff first, for every domain, and
+promote each match to FIX/NOTE/QUESTION — this owns the findings. The
+`audit-*` subagents then gather extra context and report raw
+observations back to you; you do the classification and the reply. A
+gatherer that returns empty or unparseable is harmless — skip it and
+proceed; the deterministic review already produced the findings. See
+`code-audit/SKILL.md` → "Deterministic review" for the per-domain
+signal table. A checkpoint audit never dies because a model call
+failed.
 
 The agent body owns the role,
 anti-bias contract, verification rule, and output schema. The
@@ -249,7 +253,7 @@ This diff covers Inc {{X}}–{{Y}}. Do NOT look up which increments
 those are or what they did — they are integer indices, nothing more.
 ```
 
-Tell each specialist which increment indices the diff covers (so they
+Tell each gatherer which increment indices the diff covers (so they
 can scale reasoning to the window size) but **never** reveal increment
 titles, descriptions, or the plan path. The agent's anti-bias contract
 already forbids reading `.plans/`; do not weaken it by pasting goal
@@ -257,11 +261,12 @@ context here.
 
 ### Step 4 — Reconcile
 
-When all specialists return:
+When all gatherers return:
 
-1. **Merge their FIX/NOTE/QUESTION outputs** the same way `code-audit`
-   merges them — dedupe by `path:line`, attach overlapping reasoning,
-   surface QUESTIONs immediately.
+1. **Merge the deterministic findings with the gatherers' raw
+   observations** the same way `code-audit` merges them — dedupe by
+   `path:line`, attach overlapping reasoning, surface QUESTIONs
+   immediately.
 2. **Apply** depends on mode:
    - `auto` — apply every FIX directly. Run the check command. If it
      fails: fix the breakage (max 3 attempts). After 3 failed attempts,
@@ -271,7 +276,7 @@ When all specialists return:
      what the user approves. Then run the check command.
 3. **Plan-override flagging**: if the merged output reveals that the
    approach taken in any covered increment was structurally wrong (a
-   specialist's `Why:` describes a fundamentally cleaner
+   gatherer's `Why:` describes a fundamentally cleaner
    architecture, or a fix touches the public API the plan specified),
    surface this as a "plan-override" item to the user even in auto
    mode. Auto mode still applies the fix; the user gets a
@@ -289,8 +294,8 @@ file in the user-facing report so reviewers can scan quickly.
 
 If the user wants commits per increment, commit after each increment
 implements (before the checkpoint gate). At the checkpoint, after
-reconcile, make a separate `audit:` commit for any fixes the
-specialists applied — this keeps audit cleanup separable from
+reconcile, make a separate `audit:` commit for any fixes applied —
+this keeps audit cleanup separable from
 feature work in `git log`.
 
 Message style: single-line, imperative. Use `feat({slug}): …` for
@@ -314,11 +319,16 @@ When all increments are `done` (or `blocked-on-user`):
    - Increments completed and blocked.
    - Number of audit checkpoints run, and which increments each
      checkpoint covered.
-   - Total fixes applied across all audits, broken down by specialist.
+   - Total fixes applied across all audits, broken down by domain.
    - Plan-override flags raised.
    - Any unresolved NOTEs.
    - Any QUESTIONs that the audit surfaced and the orchestrator
      answered (and how) vs. surfaced for the user.
+4. **Compound**: run `/compound` to close the loop — answer the three
+   golden questions and write the learnings to `.agents/learnings/`
+   so the next plan starts smarter. In `auto` mode this runs
+   hands-off; in `manual` mode surface the proposed learning for
+   approval before writing.
 
 ## Auto mode — failure handling
 
@@ -342,13 +352,13 @@ revert.
 
 - Audits run **only at annotated checkpoints**, not after every
   increment. Step 1.5 computes the cadence; the loop honors it.
-- Whichever specialists run, run **in parallel** as fresh subagents.
-  The subset per checkpoint is decided by triage (or by an explicit
-  `tier=`); a single-pass non-parallel audit is never allowed.
+- Gatherers run **in parallel** as fresh subagents. The subset per
+  checkpoint is decided by triage (or by an explicit `tier=`); a
+  single-pass non-parallel audit is never allowed.
 - Triage runs once per checkpoint, not once per skill invocation —
   different checkpoints in the same run can legitimately land on
   different tiers.
-- Specialist prompts are self-contained and blind: no plan path, no
+- Gatherer prompts are self-contained and blind: no plan path, no
   goal, no chat history. They may be told which increment indices
   the diff covers, but never their titles or descriptions.
 - The plan file is updated with `**Audit checkpoint:** yes` lines
@@ -371,10 +381,9 @@ revert.
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".

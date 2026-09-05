@@ -11,6 +11,7 @@ description: Execute an approved plan file systematically across increments, res
    - The plan file (and sibling files like shape.md, standards.md)
    - Relevant standards from `.agents/standards/` (matched from the plan's file paths and domains)
    - Relevant common-mistakes categories from `.agents/common-mistakes/`
+   - Relevant learnings from `.agents/learnings/` (read `index.yml`, then the files whose `Reuse` mentions this plan's files/domains)
 
 2. **Build the execution schedule**: Parse the plan's increments. Build a dependency DAG. Identify the "ready set" — increments whose dependencies are all marked `done`. Skip any increments already completed in prior sessions.
 
@@ -28,6 +29,8 @@ description: Execute an approved plan file systematically across increments, res
 
 5. **Completion**: When all increments are done, run a final check, self-review the full implementation, and summarize: increments completed, files created/modified, standards followed, remaining manual verification needed.
 
+6. **Compound**: Run `/compound` to close the loop — answer the three golden questions and write the learnings to `.agents/learnings/` so the next plan starts smarter. This is the return arrow; skip it and the next cycle re-derives the same lessons.
+
 ## Rules
 
 - A fresh session without context produces wrong code. Loading standards and common-mistakes is non-negotiable.
@@ -43,10 +46,9 @@ description: Execute an approved plan file systematically across increments, res
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".

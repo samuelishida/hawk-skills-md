@@ -1,6 +1,6 @@
 ---
 name: code-audit-hardcore
-description: Aggressive cleanup audit scoped to the user's specified changes. Same blind audit-* specialists as code-audit, plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large.
+description: Aggressive cleanup audit scoped to the user's specified changes. Same deterministic-first review as code-audit (audit-* subagents gather context), plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large.
 ---
 
 # Code Audit (Hardcore)
@@ -13,10 +13,10 @@ follows code-audit, then applies these overrides.
 
 | Aspect | code-audit | hardcore |
 |---|---|---|
-| `tier=` default | `auto` | `deep` (run all five specialists) |
+| `tier=` default | `auto` | `deep` (run all five domains) |
 | Modes | `report` or `cleanup` | always cleanup — no `report` |
 | Scope | the user-specified diff | core scope **expanded** to tangibly-relevant code (rule below) |
-| Specialist user prompt | standard template | standard template **+ "Posture: hardcore" block** (below) |
+| Gatherer user prompt | standard template | standard template **+ "Posture: hardcore" block** (below) |
 | Merge step | dedupe and verify | additionally **promote NOTE→FIX** when the NOTE describes a concrete improvement |
 | Apply step | apply every FIX | **classify each FIX small/big** (below); apply small inline; route big through `/plan-small` or `/plan-large` |
 | Output | code-audit report template | hardcore template (below) |
@@ -77,20 +77,23 @@ cover: cleaner naming, simpler control flow, fewer abstractions, no
 dead code, consistent layering, correct types, no duplication,
 proper error paths, modern API usage.
 
-## Specialist user prompt — Posture: hardcore
+## Gatherer user prompt — Posture: hardcore
 
-When fanning out, call the `audit-*` subagents directly — the same
-concrete `Agent(subagent_type="audit-logic", …)` etc. listed in
+When gathering context, call the `audit-*` subagents directly — the
+same concrete `Agent(subagent_type="audit-logic", …)` etc. listed in
 `code-audit/SKILL.md`. **Do NOT call `Agent(subagent_type="code-audit", …)`** —
 `code-audit` is a skill, not a subagent.
 
-**Deterministic fallback.** If a specialist returns empty or
-unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do NOT
-retry it more than once. Run its lens deterministically instead — `rg`
-its anti-pattern signals over the diff and promote each match to
-FIX/NOTE/QUESTION. See `code-audit/SKILL.md` → "Deterministic
-fallback" for the per-domain signal table. The audit completes either
-way; a model-call failure never kills it.
+**Deterministic review is the main path.** Run the `rg` anti-pattern
+signal checks over the diff capture first, for every domain, and
+promote each match to FIX/NOTE/QUESTION — this owns the findings. The
+`audit-*` subagents then gather extra context and report raw
+observations back to you; you do the classification and the reply. A
+gatherer that returns empty or unparseable is harmless — skip it and
+proceed; the deterministic review already produced the findings. See
+`code-audit/SKILL.md` → "Deterministic review" for the per-domain
+signal table. The audit completes either way; a model-call failure
+never kills it.
 
 Append this block to the
 standard `code-audit` user prompt:
@@ -135,7 +138,7 @@ After merge, each FIX is **big** if any of these are true:
   shape, CLI argument).
 - Refactors a module's external surface (rename, split, merge).
 - Requires user-facing behavior change.
-- The specialist's `Fix:` is "redesign X" / "extract Y into a new
+- The proposed fix is "redesign X" / "extract Y into a new
   module" rather than a concrete patch.
 
 Otherwise: **small**.
@@ -176,7 +179,7 @@ If it fails, fix or revert before moving on (max 3 attempts).
 ## Routed to plans (big fixes)
 - {{cluster name}} → `.plans/{{slug}}/plan.md` (plan-small | plan-large)
   Why this needs a plan: {{summary}}
-  Specialists involved: ...
+  Gatherers involved: ...
 
 ## Notes (no concrete fix)
 - ...
@@ -197,7 +200,7 @@ If it fails, fix or revert before moving on (max 3 attempts).
   improvement.
 - Big fixes go through plan skills. Hardcore does not implement
   them inline.
-- Specialists run as `audit-*` subagents with their built-in
+- Gatherers run as `audit-*` subagents with their built-in
   anti-bias contract. The hardcore posture is added per-call in the
   user prompt; do not duplicate it inside the agent's system prompt.
 - The check command must pass after every batch of small fixes.
@@ -211,10 +214,9 @@ If it fails, fix or revert before moving on (max 3 attempts).
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".

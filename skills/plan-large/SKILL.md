@@ -1,6 +1,6 @@
 ---
 name: plan-large
-description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to .plans/<slug>/plan.md (with optional sibling files), runs the same code-search-first question gate as plan-small, then runs an independent self-review subagent (blind to .plans/) that critiques and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
+description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to .plans/<slug>/plan.md (with optional sibling files), runs the same code-search-first question gate as plan-small, then runs deterministic structural checks over the plan (main path) with the plan-reviewer subagent gathering extra context, and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
 ---
 
 # Plan a Large Feature
@@ -18,12 +18,13 @@ Quality gates (same shape as `plan-small`, scaled up):
    questions.
 2. **File output** — `.plans/<slug>/plan.md` is mandatory. Sibling files
    are optional and produced when their content exists.
-3. **Self-improving review** — fresh, blind review subagent critiques
-   the plan, with explicit attention to increment ordering and
-   dependency correctness. Findings are applied before presenting.
+3. **Self-improving review** — deterministic structural checks over
+   the plan (main path) own the findings; the `plan-reviewer`
+   subagent gathers extra context. Findings are applied before
+   presenting.
 
 The legacy "consider running /review-plan" suggestion is gone — the
-self-review pass is mandatory and built in.
+deterministic review pass is mandatory and built in.
 
 ## Process
 
@@ -46,6 +47,8 @@ clean. Each Explore brief includes the canonical Big-output discipline Rules bul
 - Standards from `.agents/standards/` (read `index.yml`, then
   relevant files).
 - Common-mistakes from `.agents/common-mistakes/`.
+- Learnings from `.agents/learnings/` (read `index.yml`, then the
+  files whose `Reuse` mentions this plan's files/domains).
 - Project check command.
 
 ### Step 3 — Question gate (search code, then ask)
@@ -174,19 +177,46 @@ manually walk through the user flow at /widgets and confirm…").
 - <path> — applies to: …
 
 ## Open questions (CONSIDER from review)
-- … (filled by the self-review pass; empty initially)
+- … (filled by the review pass; empty initially)
 
 ## Out of scope
 - Explicit non-goals. Future work that isn't this plan.
 ```
 
-### Step 7 — Self-improving review (mandatory)
+### Step 7 — Deterministic review (main path)
 
-Run `plan-small`'s Step 5 (call `plan-reviewer` with the standard
-plan/standards/common-mistakes user prompt), then **append this
-Posture block to the user prompt before sending**:
+Run the structural `rg` checks over `plan.md` first, for every check
+in *Deterministic plan checks* below, and promote each match to
+MUST-FIX / SHOULD-FIX / CONSIDER. This always runs and owns the
+findings — the plan review is complete even if no subagent runs or
+returns anything.
+
+### Step 8 — Context gathering (optional subagent)
+
+Call `plan-reviewer` as a **context gatherer**. Its system prompt —
+anti-bias contract, the eight review dimensions, severity rules, and
+output format — lives in `~/.claude/agents/plan-reviewer.md`. The
+orchestrator sends only the per-call context:
 
 ```
+Agent(subagent_type="plan-reviewer", prompt=<USER PROMPT>)
+```
+
+Where `<USER PROMPT>` is:
+
+```
+## Plan content
+
+{{paste full plan.md content here}}
+
+## Standards (pasted inline)
+
+{{full content of relevant .agents/standards/ files}}
+
+## Common mistakes (pasted inline)
+
+{{full content of relevant .agents/common-mistakes/ files}}
+
 ## Posture: multi-increment plan
 
 This plan is structured as a DAG of increments spanning multiple
@@ -200,20 +230,30 @@ review:
     - Could increments run in parallel that the DAG serializes?
 10. **Backwards compatibility, migration, rollback, observability**:
     are these covered for each increment that ships independently?
-
-If MUST-FIX changes the increment DAG, mark it explicitly so the
-orchestrator can update the "Increment DAG" section to match.
 ```
 
-### Step 8 — Apply review findings
+The gatherer **does not classify findings**. It reads the plan and
+reports raw observations back to you; you own all MUST-FIX /
+SHOULD-FIX / CONSIDER classification and the final reply. A gatherer
+that returns empty or unparseable is harmless — skip it and proceed;
+the deterministic review in Step 7 already produced the findings.
 
-Same as `plan-small` Step 6 (apply MUST-FIX directly, SHOULD-FIX
-unless it conflicts with a Step-3 decision, append CONSIDER under
-"Open questions"). **Additionally**: if any MUST-FIX changes the
-increment DAG, update the "Increment DAG" section to match — the
-DAG and the increments must stay consistent.
+### Step 9 — Apply review findings
 
-### Step 9 — Present to user
+Merge the deterministic findings (Step 7) with the gatherer's raw
+observations (Step 8), doing the classification yourself:
+
+- Apply every **MUST-FIX** directly to `.plans/<slug>/plan.md`.
+- Apply every **SHOULD-FIX** directly. If a SHOULD-FIX conflicts with
+  a user-confirmed decision from Step 3, downgrade it to a CONSIDER
+  and flag it to the user instead of applying.
+- Append every **CONSIDER** under "Open questions (CONSIDER from
+  review)" in the plan file.
+- If any MUST-FIX changes the increment DAG, update the "Increment
+  DAG" section to match — the DAG and the increments must stay
+  consistent.
+
+### Step 10 — Present to user
 
 Print:
 
@@ -227,6 +267,27 @@ Do not start implementing. Suggest `/implement-plan` (or
 `/implement-plan-audited mode=auto` for hours-long unattended runs)
 when the user is ready.
 
+## Deterministic plan checks (main path)
+
+Run each check with `rg`/`grep` over `plan.md` and promote every match
+to a finding: unambiguous structural break → **MUST-FIX**; needs
+judgment → **SHOULD-FIX**; nice-to-have → **CONSIDER**. Feed through
+the normal merge/apply pipeline.
+
+| Check | Signal (over plan.md) | Finding |
+|---|---|---|
+| **DAG ↔ sections** | An `Inc N` in "Increment DAG" has no `### Inc N` section, or a `### Inc N` section is absent from the DAG | MUST-FIX |
+| **Dependency exists** | `**Depends on:**` references an `Inc N` that doesn't exist | MUST-FIX |
+| **Unblocks exists** | `**Unblocks:**` references an `Inc N` that doesn't exist | MUST-FIX |
+| **No forward deps** | `**Depends on:**` references an `Inc N` that appears later in the file | MUST-FIX |
+| **Estimate tagged** | A `### Inc N` heading lacks `(S\|M\|L)` | MUST-FIX |
+| **Done criteria** | An increment lacks `**Done criteria:**` | MUST-FIX |
+| **Verification** | An increment lacks `#### Verification` | SHOULD-FIX |
+| **Edge cases** | An increment lacks `#### Edge cases` | SHOULD-FIX |
+| **Assumption sourced** | An assumption/decision line lacks `Source:` | SHOULD-FIX |
+| **Out of scope** | Plan lacks `## Out of scope` | CONSIDER |
+| **Cross-cutting** | Multi-increment plan lacks `## Cross-cutting verification` | CONSIDER |
+
 ## Rules
 
 - The plan directory is mandatory — large features without persistent
@@ -235,25 +296,27 @@ when the user is ready.
   answers.
 - Surface architectural assumptions alongside questions. The user
   cannot override what they don't see.
-- The self-review subagent is mandatory and blind to `.plans/`. The
-  orchestrator pastes the plan inline.
+- Deterministic structural checks are the main path and always run.
+  The `plan-reviewer` subagent only gathers context; it never gates
+  the review.
+- The gatherer is blind to `.plans/` — the orchestrator pastes the
+  plan inline.
 - Apply MUST-FIX and SHOULD-FIX before presenting. The user sees the
   improved plan, not the draft.
 - The DAG and the increment list must stay consistent through any
   edit pass.
 - Resist building everything at once. Increments are reviewable
   units; if an increment grows past one PR, split it.
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-plan-large-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-plan-large-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. Explore subagent briefs and the self-review subagent prompt include this bullet verbatim, and long standards files are narrowed via `rg` before being pasted in.
+- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-plan-large-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-plan-large-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. Explore subagent briefs and the gatherer subagent prompt include this bullet verbatim, and long standards files are narrowed via `rg` before being pasted in.
 
 
 
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".

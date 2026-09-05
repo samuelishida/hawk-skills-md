@@ -1,16 +1,17 @@
 ---
 name: review-large-pr
-description: Review a large pull request (30+ changed files) using chunked parallel review with synthesis. Each chunk is audited by the audit-* specialists in parallel, then synthesized into one consolidated report. Use when a PR is too large for a single audit pass.
+description: Review a large pull request (30+ changed files) using chunked review with synthesis. Each chunk is reviewed by deterministic `rg` anti-pattern checks (main path), with optional audit-* subagents gathering extra context, then synthesized into one consolidated report. Use when a PR is too large for a single audit pass.
 ---
 
 # Review a Large PR
 
 The strategy: partition the PR into coherent chunks, run the
-`audit-*` specialists against each chunk in parallel, then synthesize
-across chunks. Specialist briefs and anti-bias contracts live in the
-agent files (`audit-triage`, `audit-logic`, `audit-security`,
-`audit-simplification`, `audit-research`, `audit-architecture`) — this
-skill orchestrates.
+deterministic `rg` anti-pattern checks against each chunk (the main
+path), optionally fan out the `audit-*` subagents as context
+gatherers, then synthesize across chunks. Specialist briefs and
+anti-bias contracts live in the agent files (`audit-triage`,
+`audit-logic`, `audit-security`, `audit-simplification`,
+`audit-research`, `audit-architecture`) — this skill orchestrates.
 
 ## Process
 
@@ -31,20 +32,28 @@ skill orchestrates.
    **Never** capture or read the concatenated multi-file diff — large
    PRs are exactly the case Big-output discipline exists for.
 
-2. **Per-chunk triage and fan-out.** For each chunk, run the same
-   pattern as `code-audit`:
+2. **Per-chunk review.** For each chunk, run the same pattern as
+   `code-audit`:
 
    a. **Triage** (always — this is a large PR; right-sizing the
-      specialist subset per chunk is the whole point of partitioning).
+      domains per chunk is the whole point of partitioning).
       Call `Agent(subagent_type="audit-triage", prompt=<chunk scope, signals>)`.
       Triage decision is internal; record it in the chunk report
       header but do not surface to the user unless asked. If triage's
       reply doesn't parse, fall back to `tier=standard` for that
       chunk and continue.
 
-   b. **Fan out specialists in parallel** for the triaged subset.
-      Use the concrete agent names — install-time prefix rewriting
-      depends on it:
+   b. **Deterministic review (main path).** For each domain in the
+      triaged subset, run `rg -n` for its anti-pattern signals over
+      the chunk's capture files and promote every match to
+      FIX/NOTE/QUESTION. This always runs and owns the findings — see
+      `code-audit/SKILL.md` → "Deterministic review" for the
+      per-domain signal table.
+
+   c. **Context gathering (optional subagents).** Fan out the
+      `audit-*` subagents as **context gatherers** for the triaged
+      subset. Use the concrete agent names — install-time prefix
+      rewriting depends on it:
 
       ```
       Agent(subagent_type="audit-logic",         prompt=<chunk user prompt>)
@@ -67,20 +76,19 @@ skill orchestrates.
       - Relevant `.agents/common-mistakes/` content pasted inline
       - One-line context: `Chunk N of M; files: <count>; layer: <layer>.`
 
-      **Deterministic fallback.** If a specialist returns empty or
-      unparseable output (no `## FIX`/`## NOTE`/`## QUESTION`), do
-      NOT retry it more than once. Run its lens deterministically
-      instead — `rg` its anti-pattern signals over the chunk and
-      promote each match to FIX/NOTE/QUESTION. See
-      `code-audit/SKILL.md` → "Deterministic fallback" for the
-      per-domain signal table. A chunk audit never dies because a
-      model call failed.
+      A gatherer **does not classify findings**. It reads the code and
+      reports raw observations back to you; you own all
+      FIX/NOTE/QUESTION classification and the chunk reply. A
+      gatherer that returns empty or unparseable is harmless — skip it
+      and proceed; the deterministic review in (b) already produced
+      the findings. A chunk audit never dies because a model call
+      failed.
 
-   c. **Merge per chunk** the same way `code-audit` merges (dedupe by
+   d. **Merge per chunk** the same way `code-audit` merges (dedupe by
       `path:line`, attach overlapping reasoning).
 
    **Wave semantics.** Cap concurrency at **3–4 chunks per wave**
-   (one wave = `(1 triage + N specialists) × 3–4 chunks` running
+   (one wave = `(1 triage + N gatherers) × 3–4 chunks` running
    concurrently). Wait for **every** chunk in the current wave to
    return before starting the next wave. Streaming-style replacement
    ("queue the next chunk as soon as one finishes") is not allowed —
@@ -115,9 +123,9 @@ skill orchestrates.
 - Human approval is non-negotiable — never auto-apply findings.
 - Small implementation batches are non-negotiable — monolithic
   implementation crashes or introduces cascading errors.
-- Specialists run as `audit-*` subagents with their built-in
+- Gatherers run as `audit-*` subagents with their built-in
   anti-bias contract. Do NOT paste the goal, PR description, or
-  branch name into specialist user prompts; only the chunk's diff
+  branch name into gatherer user prompts; only the chunk's diff
   slices, standards, and one-line chunk context.
 - Feed lessons back into `.agents/common-mistakes/` after every
   review.
@@ -136,10 +144,9 @@ skill orchestrates.
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".

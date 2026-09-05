@@ -12,6 +12,7 @@ This is the entry point for all work. It identifies the task type and routes to 
 1. **Load context**:
    - Read relevant standards from `.agents/standards/` (check `index.yml` first)
    - Read relevant common-mistakes from `.agents/common-mistakes/` (check `index.yml` first)
+   - Read relevant learnings from `.agents/learnings/` (check `index.yml` first)
    - Check `.plans/` for any existing plan files related to the current work
 
 2. **Identify the task type** from the user's description:
@@ -27,12 +28,13 @@ This is the entry point for all work. It identifies the task type and routes to 
    | Large PR review (30+ files) | `/review-large-pr` | PR too large for single audit |
    | Refactor / improve without behavior change | `/refactor` | Improving existing code |
    | Understand / explore / onboard | `/learn-system` | Building mental models |
+   | Capture learnings after a completed cycle | `/compound` | Closing the Plan→Work→Review→Compound loop |
 
 3. **Route to the appropriate skill** and follow its process.
 
 ## Rules
 
-- Always load standards and common-mistakes before starting any workflow
+- Always load standards, common-mistakes, and learnings before starting any workflow
 - If the task type is ambiguous, ask the user to clarify
 - `review-plan` (Workflow 8) and `implement-plan` (Workflow 9) are invoked directly when needed — they are not routed from here
 - If a plan file exists in `.plans/`, reference it and resume from where the last session left off
@@ -43,10 +45,9 @@ This is the entry point for all work. It identifies the task type and routes to 
 
 ## Calling models via Ollama
 
-When a task requires calling a model via Ollama, follow these rules:
-
-- **Thinking models emit a `thinking` block before the answer.** With too small a `num_predict` they return an **empty** `content`; with no cap they can **run away** (a 124K-token loop was observed). Always set `num_predict` explicitly in the request.
-- **Always send `"num_predict"`** (e.g. 2048, or a value appropriate to the task) in the `/api/chat` `options`. This is the single most important fix — it prevents both empty responses and runaway loops.
-- **Recommended options:** `temperature: 0.7`, `top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-- **Check the response:** if `message.content` is empty but `message.thinking` is long, the budget was too small — retry with a larger `num_predict`. If output is huge or repetitive, the cap was missing — retry with `num_predict` set.
-- **Low-bit quants** (2-bit) can crash on nested-object tool schemas — prefer a 4-bit tag for tool calling.
+Always set `num_predict` in `/api/chat` options — too small → empty
+`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
+`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
+Empty content + long thinking → raise `num_predict`; huge output → cap
+missing. Prefer 4-bit quants for tool calling. Full detail: README →
+"Calling models via Ollama".
