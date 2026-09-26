@@ -1,6 +1,10 @@
 ---
 name: compound
-description: Close the Plan → Work → Review → Compound loop. After any completed work cycle, extract the learnings deterministically (the three golden questions), write them to .agents/learnings/ as searchable institutional knowledge, and index them so the next plan-* / implement-* cycle reads them as grounding. Invoked directly, or auto-run at the end of implement-plan / implement-plan-audited.
+description: Close the Plan → Work → Review → Compound loop. After any completed work cycle, extract the learnings deterministically (the three golden questions), write them to .agents/learnings/ as searchable institutional knowledge, and index them so the next plan-* / implement-* cycle reads them as grounding. Invoked directly, or auto-run at the end of implement-plan / implement-plan-audited. Use when a work cycle has just finished and its lessons should be captured, or when the user asks to record learnings or close the loop.
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Compound
@@ -119,9 +123,5 @@ is empty, leave it empty — do not pad.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

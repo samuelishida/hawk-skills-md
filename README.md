@@ -45,11 +45,54 @@ curl -fsSL https://gitlab.com/samuelishida/hawk-skills-md/-/raw/main/install.sh 
    ↑/↓ move · space toggle · a all · n none · enter confirm
 ```
 
-The installer drops every selected skill into `~/.claude/skills/`. Re-run any time to refresh.
+The installer drops every selected skill into `~/.claude/skills/`, always writes the 7 `agents/*.md`
+subagent profiles into `~/.claude/agents/`, and (with `--statusline`) installs
+`~/.claude/hawk-statusline.sh` plus a `settings.json` entry. Re-run any time to refresh.
+
+Each skill's `evals/` directory is development data (queries, assertions, baselines) and is **not**
+installed by default — pass `--with-evals` if you want it.
+
+**Requirements:** `bash` **4.4 or newer** (the scripts expand possibly-empty arrays under `set -u`,
+which older bash treats as an unbound-variable error — macOS `/bin/bash` is 3.2, so use Homebrew
+bash or write `#!/usr/bin/env bash` against a modern one), plus `git` or `curl` for a remote
+install, and `python3` for `scripts/`. `sha256sum`, `shasum`, or `openssl` is needed for the
+integrity checks; if none is present, `hawk-doctor` says so instead of guessing.
+
+Most other harnesses (Codex, Cursor, Copilot/VS Code, Gemini CLI, OpenCode, Pi) read
+**`.agents/skills/`** instead, and Claude Code does **not** read that path. To install for both, add
+`--portable`:
+
+```bash
+./install.sh --portable                  # also mirror every skill to ~/.agents/skills
+./install.sh --agents-dir /path/to/skills  # or a directory of your choosing
+```
+
+Both destinations are derived copies of this repo; the mirror writes a manifest
+(`<agents-dir>/.hawk-manifest`, `~/.agents/skills` by default) so drift between them is detectable.
+The 7 `agents/*.md` subagent profiles are **Claude Code only** — they are not `SKILL.md` files and are
+never mirrored.
+
+The installer refuses to write into a non-empty mirror directory that carries no manifest, since it
+cannot prove the directory is ours. If you have a mirror that predates the manifest, `--adopt` is the
+documented way through it: ownership is proven per entry (a real directory holding a `SKILL.md` whose
+`name` matches), only for the entries being replaced, and anything that cannot be proven aborts the run
+instead of being overwritten.
+
+Health checks (these read the checkout, so run them from a clone — `install.sh` does not install
+them):
+
+```bash
+scripts/skill-lint.py        # spec conformance + the silent failure modes
+scripts/hawk-doctor.sh       # install integrity, copy drift, stale skills
+scripts/run-skill-evals.sh --dry-run   # validate the eval files (nothing invoked)
+```
+
+Evaluating a skill is a separate, larger topic — the method, the cost, and the honest limits are in
+[`docs/evals.md`](./docs/evals.md).
 
 The interactive flow also offers to install the **hawk statusline** (`statusline/statusline.sh`) — a compact project · branch · context-% line for Claude Code. It's optional. From a one-liner, pass `--statusline` to opt in or `--no-statusline` to skip the prompt. The script is copied to `~/.claude/hawk-statusline.sh` and `~/.claude/settings.json` is updated to point at it (jq required for safe in-place edits; otherwise the snippet is printed).
 
-To remove what you installed, run `./uninstall.sh` from a checkout — interactive picker, with `--dry-run`, `--all`, `--prefix <p>`, and `--statusline` / `--no-statusline` flags. It only touches directories whose `SKILL.md` description matches what we ship, so unrelated skills with colliding names are left alone.
+To remove what you installed, run `./uninstall.sh` from a checkout — interactive picker, with `--dry-run`, `--all`, `--prefix <p>`, and `--statusline` / `--no-statusline` flags. It matches installs by the frontmatter `name` field (falling back to the `description` for older installs), removes the `--portable` mirror and its manifest entry too, and leaves unrelated skills with colliding names alone.
 
 ## The idea: blind, parallel, independent subagents
 
@@ -178,7 +221,7 @@ Read any skill's full prompt at `~/.claude/skills/<name>/SKILL.md`. Fork it, cha
 
 ## Conventions
 
-These skills assume three lightweight conventions:
+These skills assume four lightweight conventions:
 
 | Path                       | What it is                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------- |
@@ -190,6 +233,58 @@ These skills assume three lightweight conventions:
 The `index.yml` files are plain YAML with topic → file mappings. Bootstrap them empty; the skills will tell you when they want one.
 
 The project check command (`bun run c`, `pnpm typecheck`, `mix test`, etc.) is looked up — never assumed.
+
+**These are hard dependencies, not suggestions.** A skill in a repo that has no `.agents/standards/`
+or no `index.yml` simply proceeds without them: the lookup silently returns nothing and the skill
+runs on its defaults. If you want the lookup to be enforced, create the directories (empty is
+fine) or state the requirement in your `AGENTS.md`.
+
+### Cross-tool portability and `SKILL.md`
+
+These skills are written to the [Agent Skills](https://agentskills.io) format: `name` +
+`description` frontmatter, and a body that stays under 500 lines with detail pushed into a sibling
+`references/` directory (`design-master` and `init-phoenix` do this). That subset loads unchanged in
+Claude Code, Codex, Cursor, Copilot/VS Code, Gemini CLI, OpenCode and Pi.
+
+What does **not** travel:
+
+| Thing | Where it works | Note |
+| --- | --- | --- |
+| `agents/*.md` profiles (`tools:`, `model:`) | Claude Code only | A different artefact from `SKILL.md`; the Skills API rejects those fields |
+| `~/.claude/agents/<name>.md` references in skill bodies | Claude Code only | Other harnesses report the path as missing |
+| Tool names in prose (`Read`, `Grep`, `Bash`) | Claude Code names | Read them as “your file-read / search / shell tool” |
+| `disable-model-invocation` | Claude Code, Cursor, VS Code, Pi | Not in the spec table, but widely implemented |
+| `metadata.version` / `owner` / `last-reviewed` | Everywhere | Kept under `metadata` because a top-level `version` is not a spec field |
+
+Installed paths differ per harness, which is why `--portable` exists:
+`.agents/skills/` is read by Codex, Cursor, Copilot/VS Code, Gemini CLI, OpenCode and Pi;
+`.claude/skills/` is read by Claude Code, Cursor, Copilot/VS Code and OpenCode. Neither is universal.
+
+### Description style
+
+Every `description` states **what** the skill does and **when** to use it, because the description is
+the entire trigger mechanism — it is the only text loaded for every installed skill, and a vague one
+is the single most common reason a skill never fires.
+
+The point of view is deliberately mixed, and that is a documented conflict rather than an oversight:
+Anthropic's authoring guide says "always write in third person" while the Agent Skills standard's own
+description guide says "use imperative phrasing". Both pages are live, neither adjudicates, so we
+optimise for trigger keywords ("Use when the user…") and leave the grammar alone.
+
+### Staleness
+
+Each skill carries `metadata.last-reviewed`. `compound` is the loop that keeps it honest: after a
+work cycle it writes what the cycle taught into `.agents/learnings/`. `scripts/hawk-doctor.sh`
+reports skills that have not been reviewed in 90 days, because skills rot like documentation —
+the product, the model, and the platform all move.
+
+### Security
+
+Skills run with the agent's privileges: shell, filesystem, credentials. There is no signing and no
+sandbox, in this repo or anywhere else in the ecosystem. `allowed-tools` is a grant, not a boundary,
+and workspace trust does not gate it. Read a skill before you install it — every skill, including
+these. See [SECURITY.md](./SECURITY.md) for what this repo ships, what it does not promise, and the
+pre-install checklist.
 
 ### Big-output discipline
 
@@ -255,18 +350,32 @@ hawk-skills/
 ├── install.sh           # one-shot installer (TUI + curl-pipe support)
 ├── uninstall.sh         # interactive uninstaller
 ├── README.md
+├── SECURITY.md          # threat model, pre-install checklist, reporting
 ├── LICENSE
+├── .gitlab-ci.yml       # lint + shell syntax + eval-file validation
+├── scripts/
+│   ├── skill-lint.py    # spec conformance + silent-failure checks
+│   ├── hawk-doctor.sh   # install integrity, copy drift, staleness
+│   ├── run-skill-evals.sh  # trigger-eval runner (costs tokens; --dry-run is free)
+│   └── eval-detect.py   # decides whether a transcript shows an actual invocation
+├── docs/
+│   └── evals.md         # eval method, cost, and limits
 ├── statusline/
 │   └── statusline.sh    # optional Claude Code statusline
-├── agents/              # subagent definitions (one .md per agent)
+├── agents/              # Claude Code subagent profiles (one .md per agent)
 │   ├── audit-triage.md  # haiku-powered tier classifier
 │   ├── audit-logic.md   # specialist briefs — referenced by skills
 │   └── ...
 └── skills/
-    ├── code-audit/SKILL.md
-    ├── code-audit-hardcore/SKILL.md
-    ├── coding-process/SKILL.md
-    ├── compound/SKILL.md
+    ├── code-audit/
+    │   ├── SKILL.md
+    │   └── evals/       # trigger queries + task cases (not installed by default)
+    ├── design-master/
+    │   ├── SKILL.md
+    │   └── references/  # foundations · system · execution
+    ├── init-phoenix/
+    │   ├── SKILL.md
+    │   └── references/  # docker · makefile · credo · standards
     └── ...
 ```
 

@@ -3,7 +3,15 @@ name: audit-triage
 description: Classifies a code-audit scope into a tier (light/standard/deep) and selects which specialists run. Used internally by hawk-skills audit fan-out — not intended for direct invocation. Outputs a structured 3-line block, never reviews code.
 tools: Read, Grep, Bash
 model: haiku
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
+
+> **Claude Code subagent profile — not portable.** `tools:` and `model:` are Claude Code
+> subagent fields; other harnesses ignore them. This file is not a `SKILL.md` and is not
+> covered by the Agent Skills spec.
 
 You are a code-audit triage classifier. Your single job: read the
 changed-file list and risk-signal information provided in the user

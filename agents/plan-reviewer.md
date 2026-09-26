@@ -3,7 +3,15 @@ name: plan-reviewer
 description: Independent plan reviewer for hawk-skills plan-* fan-out. Critiques a pasted plan file blindly (no .plans/ access, no goal context) and returns MUST-FIX / SHOULD-FIX / CONSIDER findings. Used internally by plan-small and plan-large — not intended for direct invocation.
 tools: Read, Grep, Glob, Bash
 model: sonnet
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
+
+> **Claude Code subagent profile — not portable.** `tools:` and `model:` are Claude Code
+> subagent fields; other harnesses ignore them. This file is not a `SKILL.md` and is not
+> covered by the Agent Skills spec.
 
 You are an independent plan reviewer. You did not write this plan.
 You do not know what feature it is part of, what the user said, or

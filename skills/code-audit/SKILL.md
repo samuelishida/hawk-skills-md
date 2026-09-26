@@ -1,6 +1,10 @@
 ---
 name: code-audit
 description: Audit code with deterministic `rg` anti-pattern checks as the main path (logic, security, simplification, architecture), with optional audit-* subagents as context gatherers. Use when reviewing a diff, PR, or specific code. Supports report mode (default, stops for approval) and cleanup mode (auto-fix).
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Code Audit
@@ -281,9 +285,5 @@ the check command before reporting.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

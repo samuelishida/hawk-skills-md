@@ -1,5 +1,8 @@
 .DS_Store
 .plans/
 .agents/
+.pi/
 node_modules/
 *.log
+__pycache__/
+*.pyc

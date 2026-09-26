@@ -1,6 +1,11 @@
 ---
 name: cap
 description: Stage all changes, commit with a short message that matches the repo's existing commit style, and push. Use when the user wants to ship the current diff with no fuss.
+disable-model-invocation: true
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Cap
@@ -59,9 +64,5 @@ Commit and push the current working tree in one shot.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

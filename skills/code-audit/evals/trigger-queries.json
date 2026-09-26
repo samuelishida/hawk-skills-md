@@ -1,0 +1,55 @@
+{
+  "skill": "code-audit",
+  "version": 1,
+  "runs_per_query": 3,
+  "trigger_threshold": 0.5,
+  "notes": "should_trigger = the user wants their own changes reviewed for defects. should_not_trigger = review-shaped requests with a different object (someone else's PR, a design doc, a plan file) or a different job (running checks, writing review comments).",
+  "train": {
+    "should_trigger": [
+      "review this diff before I push",
+      "audit the changes on this branch",
+      "check my code for security problems",
+      "look over what I just wrote and find bugs",
+      "go through my uncommitted changes and tell me what's wrong",
+      "audit the payment retry logic I added",
+      "is there anything dangerous in this diff?",
+      "review the staged changes for logic errors",
+      "find the edge cases in what I just wrote",
+      "clean up the mess in my working tree changes"
+    ],
+    "should_not_trigger": [
+      "write a review comment on my colleague's PR explaining the bug",
+      "run the type checker and the tests",
+      "explain how this function works",
+      "install and configure a linter",
+      "review this design document for gaps",
+      "what does the plan in .plans/checkout/plan.md say?",
+      "add a lint rule that bans console.log",
+      "why is CI red on main?",
+      "summarise my open PRs",
+      "format these files"
+    ]
+  },
+  "validation": {
+    "should_trigger": [
+      "audit this function for off-by-one errors",
+      "anything sketchy in the diff I'm about to commit?",
+      "quality pass over my changes please - logic and simplification",
+      "review the new auth middleware for injection problems",
+      "look for race conditions in the code I added",
+      "check whether my changes handle empty input everywhere",
+      "audit my diff and fix what you find",
+      "review my changes against the repo's standards"
+    ],
+    "should_not_trigger": [
+      "review the whole 60-file PR in chunks",
+      "critique my plan before I implement it",
+      "review this Terraform module",
+      "write unit tests for the new endpoint",
+      "what security headers should this app set?",
+      "revert my last commit",
+      "open a PR for these changes",
+      "explain the diff between two branches"
+    ]
+  }
+}

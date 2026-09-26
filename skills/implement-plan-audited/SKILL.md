@@ -1,6 +1,10 @@
 ---
 name: implement-plan-audited
-description: Execute a plan increment-by-increment with deterministic `rg` anti-pattern checks as the main audit path at strategic checkpoints, and audit-* subagents gathering extra context. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits.
+description: Execute a plan increment-by-increment with deterministic `rg` anti-pattern checks as the main audit path at strategic checkpoints, and audit-* subagents gathering extra context. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits. Use when an approved plan should be executed increment-by-increment with deterministic checks at each checkpoint, including unattended (`mode=auto`) runs.
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Implement Plan (Audited)
@@ -21,7 +25,8 @@ large, etc. A 10-increment plan typically gets ~3 audits, not 10.
 The `audit-*` gatherers are independent and blind: they do not read
 the plan, the increment text, or the user's goal — only the diff and
 their specialist brief. See `code-audit/SKILL.md` for the orchestration
-shape and `~/.claude/agents/audit-*.md` for the briefs. That blindness
+shape and the `audit-*` agent profiles shipped in this repo's `agents/` directory (Claude Code
+installs them at `~/.claude/agents/`) for the briefs. That blindness
 is the point: an audit that knows the plan defends it; one that only
 sees the code evaluates it.
 
@@ -214,7 +219,7 @@ Agent(subagent_type="audit-architecture",  prompt=<USER PROMPT>)
 Skip any role not in the triage subset.
 
 **Do NOT call `Agent(subagent_type="code-audit", …)`.** `code-audit`
-is a *skill*, not a subagent — it has no entry in `~/.claude/agents/`
+is a *skill*, not a subagent — it has no entry in the installed agent profile directory
 and the Agent tool will reject it. The audit-* subagents are the
 only callable gatherers; this skill is calling them directly here
 in place of invoking `/code-audit`.
@@ -381,9 +386,5 @@ revert.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

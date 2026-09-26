@@ -1,0 +1,48 @@
+# CI: keep the skill files spec-conformant and the shells syntactically valid.
+# Deliberately cheap and deterministic — no agent runs, no network.
+
+stages:
+  - check
+
+skill-lint:
+  stage: check
+  image: python:3.12-alpine
+  script:
+    # Fails on spec errors: frontmatter, name rules, description limits, unclosed code
+    # fences, and the body budgets (500 lines / ~5000 tokens).
+    - python3 scripts/skill-lint.py
+    # New python must at least compile.
+    - python3 -m py_compile scripts/skill-lint.py scripts/eval-detect.py
+    # Eval files are validated by the runner's own validator instead of a hand-rolled json.load loop:
+    # that loop masked an earlier malformed file (`for` returns the status of its LAST command), died
+    # on an empty glob, and only checked that the JSON parsed — not that it was structurally usable.
+    # `--dry-run` invokes nothing and exits non-zero on any invalid file.
+    - |
+      if ls skills/*/evals/trigger-queries.json >/dev/null 2>&1; then
+        scripts/run-skill-evals.sh --dry-run
+      else
+        echo "no eval files present; nothing to validate"
+      fi
+
+shell-syntax:
+  stage: check
+  image: bash:5
+  script:
+    - |
+      # Globbed, so a newly added script is covered without editing this list, and statusline.sh —
+      # which the installer ships as an executable — is no longer the one file CI ignored.
+      for s in install.sh uninstall.sh statusline/statusline.sh scripts/*.sh; do
+        [ -e "$s" ] || continue
+        bash -n "$s" || exit 1
+      done
+    # The detector's decision function is the load-bearing part of the eval runner: run its
+    # self-test-shaped cases against fixed transcripts so a regression cannot pass CI.
+    - |
+      printf '%s\n' '{"type":"message_start","message":{"role":"system","sections":{"skills":"<skill><name>cap</name><location>/u/skills/cap/SKILL.md</location>"}}}' > /tmp/catalog-only.json
+      printf '%s\n' '{"type":"tool_execution_start","toolName":"read","args":{"path":"/u/skills/cap/SKILL.md"}}' > /tmp/real-read.json
+      # catalog noise must NOT count as invocation
+      if python3 scripts/eval-detect.py --mode pi-json --skill cap --transcript /tmp/catalog-only.json; then
+        echo "FAIL: catalog text counted as an invocation"; exit 1
+      fi
+      # a real read MUST count
+      python3 scripts/eval-detect.py --mode pi-json --skill cap --transcript /tmp/real-read.json || { echo "FAIL: read not detected"; exit 1; }

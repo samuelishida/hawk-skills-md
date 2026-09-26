@@ -1,0 +1,55 @@
+{
+  "skill": "plan-small",
+  "version": 1,
+  "runs_per_query": 3,
+  "trigger_threshold": 0.5,
+  "notes": "should_trigger = the user is asking for a plan for a change that fits in one PR. should_not_trigger = plausible planning-shaped requests that belong to another skill (plan-large, review-plan, implement-plan) or need no plan at all.",
+  "train": {
+    "should_trigger": [
+      "add a --json flag to the export command and plan it out",
+      "I need to add pagination to the users endpoint - write me a plan",
+      "plan adding rate limiting to the public API",
+      "give me a plan for adding an avatar upload field to the profile form",
+      "how would you approach adding a dark mode toggle? write it up as a plan first",
+      "plan a small change: rename the `Customer` model to `Client` across the app",
+      "I want to add a webhook retry policy. plan it before you touch anything",
+      "write a plan for adding integration tests for the billing context",
+      "we should add a CSV export button to the reports page - plan that",
+      "draft a plan for adding a `healthz` endpoint that checks the DB"
+    ],
+    "should_not_trigger": [
+      "we're migrating 40 tables across three services over two sprints - plan it",
+      "just fix the typo in the README, no plan needed",
+      "explain what the plan in .plans/checkout/plan.md actually means",
+      "critique the plan file in .plans/checkout/plan.md before I start",
+      "execute the approved plan in .plans/checkout/plan.md",
+      "what does this repo do?",
+      "why is this test flaky?",
+      "run the test suite and tell me what fails",
+      "summarise the last 10 commits",
+      "what is a monad?"
+    ]
+  },
+  "validation": {
+    "should_trigger": [
+      "plan adding an `--dry-run` option to the deploy script",
+      "I need a plan for a new `/api/v1/search` endpoint that fits in one PR",
+      "write up a short plan for adding Sentry breadcrumbs to the worker",
+      "plan a single-PR change: move the email templates into their own module",
+      "add a feature flag for the new checkout flow - plan it first",
+      "give me a plan for adding Zod validation to the request bodies",
+      "plan adding a `make seed` target and the fixture it needs",
+      "I want to add OpenTelemetry spans to the job runner. plan it."
+    ],
+    "should_not_trigger": [
+      "plan the whole multi-tenant migration across four PRs",
+      "review this design document",
+      "commit and push everything",
+      "refactor the entire auth module for performance",
+      "read .plans/foo/plan.md and summarise the risks",
+      "set up a new Phoenix project from this scaffold",
+      "audit my diff for security issues",
+      "delete the dead `legacy_export` code path"
+    ]
+  }
+}

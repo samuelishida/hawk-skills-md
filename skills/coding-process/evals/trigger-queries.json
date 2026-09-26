@@ -1,0 +1,55 @@
+{
+  "skill": "coding-process",
+  "version": 1,
+  "runs_per_query": 3,
+  "trigger_threshold": 0.5,
+  "notes": "coding-process is the router. should_trigger is deliberately restricted to requests that ask for routing/orientation, because for a normal dev request a specialist skill (plan-small, fix-bug, code-audit) legitimately loading instead is a PASS, not a miss. Evaluating the router with ordinary dev prompts would measure the wrong thing.",
+  "train": {
+    "should_trigger": [
+      "where do I start with this task?",
+      "which workflow should I use for this change?",
+      "route this work for me - I'm not sure which skill applies",
+      "I have a task and I'm not sure if it needs a plan or a bug fix - help me pick",
+      "start the coding process for adding a search feature",
+      "what's the right process for this repo when adding a new endpoint?",
+      "help me decide how to approach this ticket",
+      "pick the right workflow for refactoring the auth module",
+      "I'm new to this repo - what's the process for making a change?",
+      "which of the hawk skills should handle this?"
+    ],
+    "should_not_trigger": [
+      "what is a monad?",
+      "summarise the last 10 commits",
+      "explain what this repo does",
+      "read .agents/standards/index.yml and tell me what's in it",
+      "set up a new Phoenix project from this scaffold",
+      "commit and push everything",
+      "what time is it?",
+      "translate this comment to Portuguese",
+      "how many lines are in this file?",
+      "who wrote the first commit?"
+    ]
+  },
+  "validation": {
+    "should_trigger": [
+      "I need to know the right approach for this change - what should I do first?",
+      "walk me through the process I should follow here",
+      "what's the recommended workflow for a bug like this?",
+      "should this be a plan or just a fix? tell me the process to follow",
+      "I don't know where to begin with this ticket",
+      "which skill handles adding a new migration?",
+      "give me the process for shipping this change",
+      "how does this repo want me to approach a feature addition?"
+    ],
+    "should_not_trigger": [
+      "plan adding a --json flag",
+      "review my diff",
+      "explain this function",
+      "install a linter",
+      "what's in the README?",
+      "list the files in skills/",
+      "why is the build failing on Windows?",
+      "delete the legacy export code"
+    ]
+  }
+}

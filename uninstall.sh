@@ -93,6 +93,7 @@ all=0
 prefix_filter=""
 prefix_filter_set=0
 statusline_choice=""
+portable_dir_arg=""   # --agents-dir override; empty = derive from HAWK_AGENTS_DIR or the default
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -105,6 +106,16 @@ while [[ $# -gt 0 ]]; do
       ;;
     --statusline)    statusline_choice="yes"; shift ;;
     --no-statusline) statusline_choice="no";  shift ;;
+    --agents-dir)
+      # install.sh has had --agents-dir from the start; without it here, a mirror installed to a
+      # custom root could only be removed through the HAWK_AGENTS_DIR environment variable.
+      if [[ $# -lt 2 ]]; then fail "--agents-dir requires a value"; exit 2; fi
+      case "$2" in
+        --*) fail "--agents-dir value cannot start with -- (got '$2')"; exit 2 ;;
+      esac
+      portable_dir_arg="${2/#\~/$HOME}"
+      shift 2
+      ;;
     -h|--help)
       banner
       cat <<EOF
@@ -116,12 +127,15 @@ ${BOLD}Usage${RESET}
   ./uninstall.sh --prefix ""     scope to unprefixed installs
   ./uninstall.sh --statusline    also remove the hawk statusline
   ./uninstall.sh --no-statusline skip the statusline prompt
+  ./uninstall.sh --agents-dir <p> portable root to clean (default: ~/.agents/skills,
+                                 or $HAWK_AGENTS_DIR); the same flag install.sh takes
 
 ${BOLD}Detection${RESET}
   An install is identified as ours when a directory under
-  ~/.claude/skills/ ends with one of our skill names ${DIM}AND${RESET} its
-  SKILL.md description matches the source's description. Unrelated
-  skills with colliding names are left alone.
+  ~/.claude/skills/ ends with one of our skill names ${DIM}AND${RESET} either its
+  SKILL.md ${BOLD}name:${RESET} equals the directory name (what we ship) or — for
+  installs made before that check existed — its ${BOLD}description:${RESET} matches the
+  source. Unrelated skills with colliding names are left alone.
 
 EOF
       exit 0
@@ -150,9 +164,27 @@ SOURCE_DIR="$SCRIPT_DIR/skills"
 TARGET_DIR="$HOME/.claude/skills"
 
 if [[ ! -d "$TARGET_DIR" ]]; then
-  fail "$TARGET_DIR does not exist — nothing to uninstall"
-  exit 1
+  # Not fatal: a --portable install can outlive its Claude Code copy (hand cleanup, a failed run,
+  # a different uninstaller). The portable pass below still needs to run, otherwise other harnesses
+  # keep loading skills the user believes are gone.
+  warn "$TARGET_DIR does not exist — checking the portable install only"
 fi
+
+# ─── portable install location ────────────────────────────────────────────────
+# Needed by the ownership check below (a manifest row vouches for both copies) and by the removal
+# block. Same guard rails as install.sh: refuse anchors we do not own, and refuse a symlink.
+PORTABLE_DIR="${portable_dir_arg:-${HAWK_AGENTS_DIR:-$HOME/.agents/skills}}"
+resolved_portable="$(cd "$PORTABLE_DIR" 2>/dev/null && pwd || printf '%s' "$PORTABLE_DIR")"
+resolved_home="$(cd "$HOME" 2>/dev/null && pwd || printf '%s' "$HOME")"
+if [[ "$PORTABLE_DIR" == "/" || "$resolved_portable" == "/" \
+   || "$resolved_portable" == "$resolved_home" \
+   || "$resolved_portable" == "$(cd "$TARGET_DIR" 2>/dev/null && pwd || printf '%s' "${TARGET_DIR%/}")" \
+   || -L "$PORTABLE_DIR" ]]; then
+  warn "ignoring unsafe portable dir '$PORTABLE_DIR' — remove it by hand if it holds a hawk install"
+  PORTABLE_DIR=""
+fi
+portable_manifest=""
+[[ -n "$PORTABLE_DIR" ]] && portable_manifest="$PORTABLE_DIR/.hawk-manifest"
 
 banner
 
@@ -173,6 +205,47 @@ read_description() {
       exit
     }
   ' "$md"
+}
+
+# normalised_sha <SKILL.md> → sha256 with the frontmatter `name:` value replaced by a constant,
+# matching how install.sh records manifest hashes (a --prefix install rewrites `name:`).
+# Exits 3 when no hashing tool exists, rather than returning an empty hash.
+normalised_sha() {
+  awk '/^---[[:space:]]*$/ {f++; print; next} f==1 && !d && /^name:/ {print "name: X"; d=1; next} {print}' "$1" 2>/dev/null | {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 | awk '{print $NF}'
+    else exit 3
+    fi
+  }
+}
+
+# read_name <SKILL.md path> → echoes the frontmatter `name:` value (fence-gated: only inside the
+# first `---` block, matching how ownership is decided and how manifest hashes are normalised).
+read_name() {
+  local md="$1"
+  [[ -f "$md" ]] || { printf ''; return; }
+  awk '
+    /^---[[:space:]]*$/ { fence++; if (fence == 2) exit; next }
+    fence == 1 && /^name:/ {
+      sub(/^name:[[:space:]]*/, "")
+      sub(/[[:space:]\r]+$/, "")
+      print
+      exit
+    }
+  ' "$md"
+}
+
+# body_sha <file> → sha256 of the content AFTER the closing frontmatter fence. Used as an ownership
+# proof that survives a frontmatter edit, without resorting to a name-only match.
+body_sha() {
+  awk '/^---[[:space:]]*$/ { fence++; next } fence >= 2 { print }' "$1" 2>/dev/null | {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 | awk '{print $NF}'
+    else exit 3
+    fi
+  }
 }
 
 # Sort known skill names by length, descending. Longest-suffix wins so
@@ -204,7 +277,24 @@ done
 found_dirs=()       # absolute path of each install
 found_prefixes=()   # parallel: inferred prefix
 found_skills=()     # parallel: matching source skill name
+unverified_dirs=()  # looks like ours but ownership could not be proven — never removed
 
+# Ownership must be PROVABLE before anything is deleted. Two accepted proofs:
+#   1. a `.hawk-manifest` row whose normalised hash still matches the installed SKILL.md
+#      (the portable mirror and the Claude copy are written from the same bytes, so one row
+#      vouches for both), or
+#   2. the installed description equals the shipped description (the pre-manifest install).
+# A directory-name match alone is NOT proof: `my-cap`, `notes-cap` and `real-cap` all match the
+# suffix test, and an earlier revision of this script would have deleted them.
+manifest_hash_for() { # manifest_hash_for <installed-dir-name>
+  [[ -f "$portable_manifest" ]] || return 1
+  local h
+  h="$(awk -F'\t' -v n="$1" '$1==n{print $2; exit}' "$portable_manifest")"
+  [[ -n "$h" ]] || return 1
+  printf '%s' "$h"
+}
+
+if [[ -d "$TARGET_DIR" ]]; then
 for dir in "$TARGET_DIR"/*/; do
   [[ -d "$dir" ]] || continue
   base="$(basename "$dir")"
@@ -217,21 +307,71 @@ for dir in "$TARGET_DIR"/*/; do
     src_desc="${known_descs[i]}"
     if [[ "$base" == *"$skill" ]]; then
       candidate_prefix="${base%$skill}"
-      # Description match is the safety net: if the SKILL.md's description
-      # matches what we ship, this directory was installed by install.sh.
-      if [[ -n "$src_desc" && "$installed_desc" == "$src_desc" ]]; then
+      recorded_hash="$(manifest_hash_for "$base" || true)"
+      if [[ -n "$recorded_hash" && "$recorded_hash" == "$(normalised_sha "$installed_md")" ]] \
+        || [[ -n "$src_desc" && "$installed_desc" == "$src_desc" ]]; then
         found_dirs+=("${dir%/}")
         found_prefixes+=("$candidate_prefix")
         found_skills+=("$skill")
         break
       fi
+      # Name looks like ours but neither proof holds (a hand-edited copy, or one installed before
+      # this repo's descriptions changed). Report it; do not guess with a delete.
+      unverified_dirs+=("${dir%/}")
+      break
     fi
   done
 done
+fi
+
+# Second pass — portable-only installs. The Claude Code copy can be removed by other means (a
+# hand cleanup, a failed run, a different uninstaller). The portable copy would then be invisible
+# to the loop above, and every other harness would keep loading a skill the user believes is gone.
+portable_prefix=""
+if [[ -f "$portable_manifest" ]]; then
+  while IFS=$'\t' read -r m_name m_hash m_src; do
+    [[ -n "$m_name" ]] || continue
+    if [[ "$m_name" == \#* ]]; then
+      portable_prefix="${m_name##*prefix=}"
+      [[ "$portable_prefix" == *"="* ]] && portable_prefix=""
+      continue
+    fi
+    candidate="${PORTABLE_DIR%/}/$m_name"
+    [[ -d "$candidate" ]] || continue
+    [[ -f "$candidate/SKILL.md" ]] || continue
+    already=0
+    if (( ${#found_dirs[@]} > 0 )); then
+      for existing in "${found_dirs[@]}"; do
+        [[ "$existing" == "$candidate" ]] && already=1
+      done
+    fi
+    (( already )) && continue
+    if [[ "$(normalised_sha "$candidate/SKILL.md")" != "$m_hash" ]]; then
+      warn "$candidate is not the file we installed — leaving it alone"
+      continue
+    fi
+    found_dirs+=("$candidate")
+    found_prefixes+=("$portable_prefix")
+    found_skills+=("$m_name")
+  done <"$portable_manifest"
+fi
 
 if [[ ${#found_dirs[@]} -eq 0 ]]; then
+  if (( ${#unverified_dirs[@]} > 0 )); then
+    warn "found ${#unverified_dirs[@]} directory(ies) that look like hawk installs but cannot be"
+    warn "proven to be ours — nothing was removed:"
+    for d in "${unverified_dirs[@]}"; do warn "  $d"; done
+    warn "If they are ours (for example installed before a description change), re-run install.sh"
+    warn "and then uninstall, or delete them by hand after checking SKILL.md."
+    exit 1
+  fi
   warn "no hawk-skills installations found in $TARGET_DIR"
   exit 0
+fi
+
+if (( ${#unverified_dirs[@]} > 0 )); then
+  warn "leaving ${#unverified_dirs[@]} unverified directory(ies) in place (not proven ours):"
+  for d in "${unverified_dirs[@]}"; do warn "  $d"; done
 fi
 
 # Apply --prefix filter if set
@@ -358,6 +498,86 @@ for i in "${!found_dirs[@]}"; do
   count=$((count + 1))
 done
 
+# ─── portable copy (.agents/skills) ────────────────────────────────────────────
+# install.sh --portable mirrors every installed skill to the cross-tool path.
+# Remove the same selections there and prune the manifest, otherwise the next
+# harness that reads .agents/skills keeps loading an uninstalled skill.
+#
+# Skipped entirely when nothing is selected: this block used to rewrite the manifest before the
+# "nothing selected" check was reached, so a cancelled run still touched a real file.
+selected_count=0
+for i in "${!found_dirs[@]}"; do
+  if (( selected[i] )); then selected_count=$((selected_count + 1)); fi
+done
+
+if [[ -n "$PORTABLE_DIR" ]] && [[ -d "$PORTABLE_DIR" ]] && (( selected_count > 0 )); then
+  for i in "${!found_dirs[@]}"; do
+    (( selected[i] )) || continue
+    label="$(basename "${found_dirs[i]}")"
+    [[ -n "$label" && "$label" != "/" && "$label" != "." && "$label" != ".." ]] || continue
+    portable_copy="${PORTABLE_DIR%/}/$label"
+    [[ -d "$portable_copy" ]] || continue
+    # OWNERSHIP PROOF on this side too. The label comes from the Claude-side basename, and the same
+    # name in the portable root can belong to a different skill, so the two halves of this feature
+    # must apply the same standard: a manifest row that still hashes, or a matching description.
+    recorded="$(manifest_hash_for "$label" || true)"
+    owned=0
+    if [[ -n "$recorded" && "$recorded" == "$(normalised_sha "$portable_copy/SKILL.md")" ]]; then
+      owned=1
+    else
+      src_desc_for=""
+      for k in "${!known_names[@]}"; do
+        [[ "${known_names[k]}" == *"$label" ]] && src_desc_for="${known_descs[k]}"
+      done
+      [[ -n "$src_desc_for" && "$(read_description "$portable_copy/SKILL.md")" == "$src_desc_for" ]] && owned=1
+    fi
+    if (( ! owned )); then
+      warn "$portable_copy is not the copy we installed — leaving it alone"
+      continue
+    fi
+    if (( dry_run )); then
+      printf '   %s−%s %s %s(would remove from %s)%s\n' \
+        "${YELLOW}" "${RESET}" "$label" "${DIM}" "$PORTABLE_DIR" "${RESET}"
+    else
+      rm -rf "$portable_copy"
+    fi
+  done
+
+  # The prune runs only on a real run: a dry run must not create (and then delete) a temp file in the
+  # live portable directory, and on a read-only directory that `mktemp` used to abort the dry run.
+  manifest="$PORTABLE_DIR/.hawk-manifest"
+  if [[ -f "$manifest" ]] && (( ! dry_run )); then
+    if ! tmp_manifest="$(mktemp -- "$PORTABLE_DIR/.hawk-manifest.XXXXXX" 2>/dev/null)"; then
+      warn "cannot prune $manifest (directory not writable); entries may be stale"
+      tmp_manifest=""
+    fi
+    if [[ -n "$tmp_manifest" ]]; then
+      kept=0
+      while IFS=$'\t' read -r m_name m_hash m_src; do
+        [[ -n "$m_name" ]] || continue
+        if [[ "$m_name" == \#* ]]; then
+          printf '%s\n' "$m_name" >>"$tmp_manifest"   # header, copied verbatim
+          continue
+        fi
+        drop=0
+        for i in "${!found_dirs[@]}"; do
+          (( selected[i] )) || continue
+          [[ "$(basename "${found_dirs[i]}")" == "$m_name" ]] && drop=1
+        done
+        (( drop )) && continue
+        printf '%s\t%s\t%s\n' "$m_name" "$m_hash" "$m_src" >>"$tmp_manifest"
+        kept=$((kept + 1))
+      done <"$manifest"
+      if (( kept == 0 )); then
+        # Nothing left to track — drop the manifest rather than leave a header-only file.
+        rm -f "$tmp_manifest" "$manifest"
+      else
+        mv "$tmp_manifest" "$manifest"
+      fi
+    fi
+  fi
+fi
+
 hr
 
 # ─── agents ────────────────────────────────────────────────────────────────────
@@ -370,26 +590,34 @@ AGENTS_TARGET="$HOME/.claude/agents"
 agents_removed=0
 
 if [[ -d "$AGENTS_SRC" ]] && [[ -d "$AGENTS_TARGET" ]]; then
-  # Build (name → description) map from source.
+  # Build (name → description, body-hash) maps from source. The body hash is the ownership proof that
+  # survives a frontmatter edit: comparing names alone would delete an unrelated `my-audit-logic.md`,
+  # which is the same defect this change set removed from skill removal.
   src_agent_names=()
   src_agent_descs=()
+  src_agent_bodies=()
   for src in "$AGENTS_SRC"/*.md; do
     [[ -f "$src" ]] || continue
     src_agent_names+=("$(basename "$src" .md)")
     src_agent_descs+=("$(read_description "$src")")
+    src_agent_bodies+=("$(body_sha "$src")")
   done
 
-  # Walk every installed agent file, check whether the suffix matches a known
-  # agent AND the descriptions agree. Remove if both.
+  # Walk every installed agent file: ours when the description still matches what we ship, or when the
+  # body after the frontmatter still hashes to ours (frontmatter edits do not erase ownership).
   pending_remove=()
   for installed in "$AGENTS_TARGET"/*.md; do
     [[ -f "$installed" ]] || continue
     base="$(basename "$installed" .md)"
     inst_desc="$(read_description "$installed")"
+    inst_body="$(body_sha "$installed")"
     for i in "${!src_agent_names[@]}"; do
       sname="${src_agent_names[i]}"
       sdesc="${src_agent_descs[i]}"
-      if [[ "$base" == *"$sname" ]] && [[ -n "$sdesc" ]] && [[ "$inst_desc" == "$sdesc" ]]; then
+      sbody="${src_agent_bodies[i]}"
+      if [[ "$base" == *"$sname" ]] \
+        && { { [[ -n "$sdesc" ]] && [[ "$inst_desc" == "$sdesc" ]]; } \
+             || { [[ -n "$sbody" && -n "$inst_body" ]] && [[ "$inst_body" == "$sbody" ]]; }; }; then
         pending_remove+=("$installed")
         break
       fi

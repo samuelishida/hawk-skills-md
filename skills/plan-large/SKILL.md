@@ -1,6 +1,10 @@
 ---
 name: plan-large
-description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to .plans/<slug>/plan.md (with optional sibling files), runs the same code-search-first question gate as plan-small, then runs deterministic structural checks over the plan (main path) with the plan-reviewer subagent gathering extra context, and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
+description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`, with optional sibling files), runs the same code-search-first question gate as plan-small, then runs deterministic structural checks over the plan (main path) with the plan-reviewer subagent gathering extra context, and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Plan a Large Feature
@@ -195,7 +199,8 @@ returns anything.
 
 Call `plan-reviewer` as a **context gatherer**. Its system prompt —
 anti-bias contract, the eight review dimensions, severity rules, and
-output format — lives in `~/.claude/agents/plan-reviewer.md`. The
+output format — lives in the `plan-reviewer` agent profile shipped in this repo's `agents/`
+directory (Claude Code installs it at `~/.claude/agents/plan-reviewer.md`). The
 orchestrator sends only the per-call context:
 
 ```
@@ -314,9 +319,5 @@ the normal merge/apply pipeline.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

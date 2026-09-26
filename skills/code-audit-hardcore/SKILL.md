@@ -1,6 +1,10 @@
 ---
 name: code-audit-hardcore
-description: Aggressive cleanup audit scoped to the user's specified changes. Same deterministic-first review as code-audit (audit-* subagents gather context), plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large.
+description: Aggressive cleanup audit scoped to the user's specified changes. Same deterministic-first review as code-audit (audit-* subagents gather context), plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large. Use when the user wants their current changes — and the code tangibly related to them — aggressively cleaned up, not merely reviewed.
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Code Audit (Hardcore)
@@ -214,9 +218,5 @@ If it fails, fix or revert before moving on (max 3 attempts).
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".

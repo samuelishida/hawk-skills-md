@@ -108,10 +108,16 @@ boxed() {
 
 # cleanup on any exit
 TMPDIR_CLEANUP=""
+TMP_FILES_CLEANUP=()   # individual temp files to remove (e.g. a manifest under construction)
 cleanup() {
   printf '%s' "${SHOW_CURSOR}"
   if [[ -n "$TMPDIR_CLEANUP" && -d "$TMPDIR_CLEANUP" ]]; then
     rm -rf "$TMPDIR_CLEANUP"
+  fi
+  if (( ${#TMP_FILES_CLEANUP[@]} > 0 )); then
+    for f in "${TMP_FILES_CLEANUP[@]}"; do
+      [[ -n "$f" ]] && rm -f "$f"
+    done
   fi
 }
 trap cleanup EXIT INT TERM
@@ -123,6 +129,10 @@ only_list=()
 prefix=""
 prefix_set=0           # 1 = user supplied --prefix (skip interactive prompt)
 statusline_choice=""   # "" = ask interactively, "yes" / "no" otherwise
+select_forced=0        # --select: documented in the README; the picker is already the default
+with_evals=0           # 0 = do not ship the dev-only evals/ tree into the install
+agents_dir=""         # portable install target; empty = off
+adopt=0                # --adopt: allow a pre-manifest mirror dir after proving ownership per entry
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -134,6 +144,23 @@ while [[ $# -gt 0 ]]; do
       ;;
     --statusline)    statusline_choice="yes"; shift ;;
     --no-statusline) statusline_choice="no";  shift ;;
+    --select)        select_forced=1; shift ;;
+    --with-evals)    with_evals=1; shift ;;
+    --no-evals)      with_evals=0; shift ;;
+    --agents-dir)
+      if [[ $# -lt 2 ]]; then fail "--agents-dir requires a value"; exit 2; fi
+      case "$2" in
+        --*) fail "--agents-dir value cannot start with -- (got '$2')"; exit 2 ;;
+      esac
+      agents_dir="${2/#\~/$HOME}"
+      shift 2
+      ;;
+    --portable)
+      agents_dir="${HAWK_AGENTS_DIR:-$HOME/.agents/skills}"
+      shift
+      ;;
+    --no-portable) agents_dir=""; shift ;;
+    --adopt) adopt=1; shift ;;
     --prefix)
       if [[ $# -lt 2 ]]; then fail "--prefix requires a value (use --prefix '' for none)"; exit 2; fi
       case "$2" in
@@ -157,10 +184,19 @@ ${BOLD}Usage${RESET}
   ./install.sh                       interactive: pick a prefix, then choose skills
   ./install.sh --dry-run             show plan, do not install
   ./install.sh --only <name>         install one skill, no prompts (repeatable)
+  ./install.sh --select              run the interactive picker (this is also the default)
+  ./install.sh --with-evals          also install each skill's evals/ tree (dev data, off by default)
   ./install.sh --prefix <p>          namespace skills + agents (e.g. hawk-, h:)
                                      allowed: letters/digits/_/-/:/. or '' for none
   ./install.sh --statusline          also install the hawk statusline
   ./install.sh --no-statusline       skip the statusline prompt
+  ./install.sh --portable            also install to ~/.agents/skills (cross-tool path)
+                                     (override with HAWK_AGENTS_DIR or --agents-dir <p>)
+  ./install.sh --agents-dir <p>      portable install target (implies --portable)
+  ./install.sh --no-portable         skip the portable install
+  ./install.sh --adopt               write into a portable dir that has no .hawk-manifest,
+                                     after proving each entry we are about to replace is ours
+                                     (for mirrors made before the manifest existed)
 
 ${BOLD}Remote (no clone required)${RESET}
   curl -fsSL https://gitlab.com/${REPO}/-/raw/main/install.sh | bash
@@ -214,6 +250,22 @@ fi
 STATUSLINE_SRC="$REPO_ROOT/statusline/statusline.sh"
 AGENTS_SRC="$REPO_ROOT/agents"
 
+# normalised_sha <SKILL.md> → sha256 with the frontmatter `name:` value replaced by a constant,
+# so a --prefix rewrite does not look like source drift while body/description edits still do.
+# Exits 3 when no hashing tool exists, rather than returning an empty hash.
+normalised_sha() {
+  local f="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    awk '/^---[[:space:]]*$/ {f++; print; next} f==1 && !d && /^name:/ {print "name: X"; d=1; next} {print}' "$f" | sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    awk '/^---[[:space:]]*$/ {f++; print; next} f==1 && !d && /^name:/ {print "name: X"; d=1; next} {print}' "$f" | shasum -a 256 | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    awk '/^---[[:space:]]*$/ {f++; print; next} f==1 && !d && /^name:/ {print "name: X"; d=1; next} {print}' "$f" | openssl dgst -sha256 | awk '{print $NF}'
+  else
+    return 3
+  fi
+}
+
 # ─── verify target ─────────────────────────────────────────────────────────────
 
 TARGET_DIR="$HOME/.claude/skills"
@@ -230,8 +282,6 @@ mkdir -p "$TARGET_DIR"
 
 skills=()
 descriptions=()
-max_name_len=0
-
 # read_description <skill_dir> → echoes the description: line from SKILL.md
 # Trailing whitespace and CR are trimmed so editors that introduce them
 # don't break the description-match safety net used by uninstall.
@@ -249,6 +299,24 @@ read_description() {
   ' "$md"
 }
 
+# declared_matches <SKILL.md path> <expected installed name> → true when the frontmatter `name:` field
+# ends with the expected name. Fence-gated, matching every other ownership decision in this repo, and
+# used only by --adopt: it is what lets a pre-manifest mirror be written to without weakening the
+# "do not write into a directory we do not own" rule for anyone who does not pass the flag.
+declared_matches() {
+  local md="$1" expected="$2" declared
+  declared="$(awk '
+    /^---[[:space:]]*$/ { fence++; if (fence == 2) exit; next }
+    fence == 1 && /^name:/ {
+      sub(/^name:[[:space:]]*/, "")
+      sub(/[[:space:]\r]+$/, "")
+      print
+      exit
+    }
+  ' "$md")"
+  [[ -n "$declared" && "$declared" == *"$expected" ]]
+}
+
 for src in "$SOURCE_DIR"/*/; do
   name="$(basename "$src")"
   # Skip non-skill directories (shared fragments, support files).
@@ -258,7 +326,6 @@ for src in "$SOURCE_DIR"/*/; do
   [[ -f "$src/SKILL.md" ]] || continue
   skills+=("$name")
   descriptions+=("$(read_description "$src")")
-  (( ${#name} > max_name_len )) && max_name_len=${#name}
 done
 
 if [[ ${#skills[@]} -eq 0 ]]; then
@@ -464,6 +531,12 @@ for name in "${skills[@]}"; do
   else
     rm -rf "$dest"
     cp -R "$src" "$dest"
+    # evals/ is development data (queries, assertions, baselines), not part of using the skill.
+    # It used to ship to every user because `cp -R` copies the whole directory; there was no way to
+    # opt out. Now it is opt-in: --with-evals keeps it.
+    if (( ! with_evals )) && [[ -d "$dest/evals" ]]; then
+      rm -rf "$dest/evals"
+    fi
     # Rewrite the SKILL.md `name:` field so the slash-command matches the dir.
     if [[ -n "$prefix" && -f "$dest/SKILL.md" ]]; then
       # Cross-platform sed (-i.bak works on macOS BSD sed and GNU sed).
@@ -498,7 +571,6 @@ fi
 # so the wiring matches.
 
 AGENTS_TARGET="$HOME/.claude/agents"
-agents_count=0
 agent_names=()
 
 if [[ -d "$AGENTS_SRC" ]]; then
@@ -549,7 +621,6 @@ if [[ -d "$AGENTS_SRC" ]]; then
         else
           printf '   %s✓%s %s.md\n' "${GREEN}" "${RESET}" "$installed"
         fi
-        agents_count=$((agents_count + 1))
       done
       hr
 
@@ -573,6 +644,151 @@ if [[ -d "$AGENTS_SRC" ]]; then
         done
       fi
     fi
+  fi
+fi
+
+# ─── portable install (cross-tool) ────────────────────────────────────────────
+# Claude Code reads only ~/.claude/skills; Codex, Cursor, Copilot/VS Code, Gemini CLI,
+# OpenCode and Pi read .agents/skills, and Claude Code does NOT read that path. A
+# cross-tool install therefore needs both. The repo stays the single source of truth:
+# both destinations are derived copies, and the manifest lets scripts/hawk-doctor.sh
+# detect drift between them and the source.
+if [[ -n "$agents_dir" ]]; then
+  # Guard rails. The mirror writes and `rm -rf`s inside this directory, so ownership must be
+  # provable, not assumed. TARGET_DIR is known here, which is why this is not in the flag parser.
+  resolved_agents_dir="$(cd "$agents_dir" 2>/dev/null && pwd || printf '%s' "$agents_dir")"
+  resolved_home="$(cd "$HOME" 2>/dev/null && pwd || printf '%s' "$HOME")"
+  if [[ "$agents_dir" == "/" || "$resolved_agents_dir" == "/" \
+     || "$resolved_agents_dir" == "$resolved_home" \
+     || "$resolved_agents_dir" == "$(cd "$TARGET_DIR" 2>/dev/null && pwd || printf '%s' "${TARGET_DIR%/}")" ]]; then
+    fail "--agents-dir must be a dedicated directory, not /, \$HOME, or the Claude Code skills dir (got '$agents_dir')"
+    exit 2
+  fi
+  if [[ -L "$agents_dir" ]]; then
+    fail "--agents-dir is a symlink ($agents_dir); use the real directory so removal cannot follow the link"
+    exit 2
+  fi
+  # The source tree is not a valid destination: `rm -rf <dir>/<skill>` would delete the checkout's own
+  # skills/ content and copy the installed variant back over it.
+  resolved_source="$(cd "$SOURCE_DIR" 2>/dev/null && pwd || printf '%s' "${SOURCE_DIR%/}")"
+  resolved_root="$(cd "$REPO_ROOT" 2>/dev/null && pwd || printf '%s' "${REPO_ROOT%/}")"
+  if [[ "$resolved_agents_dir" == "$resolved_source" || "$resolved_agents_dir" == "$resolved_root"* ]]; then
+    fail "--agents-dir resolves inside this checkout ($resolved_agents_dir); refusing to overwrite the source tree"
+    exit 2
+  fi
+  # Positive ownership check. Refusing only known-bad anchors still allowed `--agents-dir ~/.ssh`,
+  # which then had `<dir>/<skill name>` deleted and rewritten. A destination is only ours to write
+  # into when it is absent, empty, or already carries the manifest we write.
+  if [[ -e "$agents_dir" && ! -d "$agents_dir" ]]; then
+    fail "--agents-dir exists and is not a directory ($agents_dir)"
+    exit 2
+  fi
+  if [[ -d "$agents_dir" && ! -f "$agents_dir/.hawk-manifest" ]] \
+     && [[ -n "$(ls -A "$agents_dir" 2>/dev/null)" ]]; then
+    if (( adopt )); then
+      # --adopt is the path for an install made BEFORE the manifest existed. It does not weaken the
+      # rule for anyone else: ownership is proven per entry, only for the entries this run will
+      # replace, and a single failure aborts instead of overwriting. Entries that were not selected
+      # are never inspected or touched.
+      adopt_ok=0
+      adopt_unproven=()
+      for name in "${skills[@]}"; do
+        should_install "$name" || continue
+        cand="${agents_dir%/}/${prefix}${name}"
+        [[ -e "$cand" || -L "$cand" ]] || continue
+        # A symlink, a plain file, or a directory with no SKILL.md cannot be shown to be ours.
+        if [[ -L "$cand" || ! -d "$cand" || ! -f "$cand/SKILL.md" ]] \
+           || ! declared_matches "$cand/SKILL.md" "${prefix}${name}"; then
+          adopt_unproven+=("${prefix}${name}")
+          continue
+        fi
+        adopt_ok=$((adopt_ok + 1))
+      done
+      if (( ${#adopt_unproven[@]} > 0 )); then
+        fail "--adopt cannot prove ownership of: ${adopt_unproven[*]}"
+        fail "each must be a real directory holding a SKILL.md whose name matches; move them aside, or re-run without --adopt"
+        exit 2
+      fi
+      warn "adopting $adopt_ok existing entr$([[ $adopt_ok -eq 1 ]] && echo y || echo ies) in $agents_dir (no manifest yet)"
+    else
+      fail "--agents-dir is not empty and has no .hawk-manifest ($agents_dir); refusing to write into a directory we do not own"
+      fail "if this is a hawk install made before the manifest existed, re-run with --adopt"
+      exit 2
+    fi
+  fi
+  hr
+  if (( dry_run )); then
+    # `installed_skill_dirs` is only populated by a real run, so the dry-run plan used to say
+    # "would mirror 0 skills" — the opposite of what a real run does. `count` is the number of skills
+    # this run selected, which is the honest answer.
+    printf '   %s+%s %s %s(would mirror %d skills)%s\n' \
+      "${GREEN}" "${RESET}" "$agents_dir" "${DIM}" "$count" "${RESET}"
+  else
+    mkdir -p "$agents_dir"
+    manifest="$agents_dir/.hawk-manifest"
+    if ! tmp_manifest="$(mktemp -- "$agents_dir/.hawk-manifest.XXXXXX" 2>/dev/null)"; then
+      fail "cannot create a temporary file in $agents_dir (is it writable?)"
+      exit 1
+    fi
+    # Registered with the EXIT trap so a failure between here and the `mv` cannot leak the temp file.
+    TMP_FILES_CLEANUP+=("$tmp_manifest")
+    # Header records the install prefix so a reader can tell that installed skill bodies have
+    # been rewritten (agent-name references) and should not be byte-compared with the source.
+    printf '# hawk-manifest v1 prefix=%s\n' "$prefix" >"$tmp_manifest"
+    # Preserve manifest lines for skills this run did not touch. Rows recorded under a DIFFERENT
+    # prefix are dropped: they belong to another install namespace, their portable directories are
+    # never refreshed by this run, and keeping them produced permanent "source missing" ghosts in
+    # hawk-doctor.
+    manifest_prev_prefix=""
+    if [[ -f "$manifest" ]]; then
+      manifest_prev_prefix="$(awk -F'prefix=' 'NR==1 && /^#/ {sub(/\n.*/, ""); print $2}' "$manifest")"
+    fi
+    if [[ -f "$manifest" && "$manifest_prev_prefix" == "$prefix" ]]; then
+      while IFS=$'\t' read -r m_name m_hash m_src; do
+        [[ -n "$m_name" ]] || continue
+        [[ "$m_name" == \#* ]] && continue   # drop the old header; the new one is already written
+        keep=1
+        if (( ${#installed_skill_dirs[@]} > 0 )); then
+          for d in "${installed_skill_dirs[@]}"; do
+            [[ "$(basename "$d")" == "$m_name" ]] && keep=0
+          done
+        fi
+        (( keep )) && printf '%s\t%s\t%s\n' "$m_name" "$m_hash" "$m_src" >>"$tmp_manifest"
+      done <"$manifest"
+    elif [[ -f "$manifest" ]]; then
+      sub "manifest prefix changed ('${manifest_prev_prefix:-none}' → '${prefix:-none}'); replacing its entries"
+    fi
+    mirrored=0
+    if (( ${#installed_skill_dirs[@]} > 0 )); then
+      for d in "${installed_skill_dirs[@]}"; do
+        pname="$(basename "$d")"
+        # Never delete outside the destination: pname is a basename of a dir we just created.
+        [[ -n "$pname" && "$pname" != "/" && "$pname" != "." && "$pname" != ".." ]] || continue
+        rm -rf "${agents_dir%/}/$pname"
+        cp -R "$d" "${agents_dir%/}/$pname"
+        # Hash with the frontmatter `name:` value normalised, so a --prefix rewrite does not
+        # look like source drift while body/description edits still do.
+        phash="$(normalised_sha "$d/SKILL.md")" || {
+          fail "no sha256 tool found (need sha256sum, shasum, or openssl) — cannot record the manifest"
+          exit 1
+        }
+        # A remote (curl | bash) install copies the repo into a temp dir that the EXIT trap removes,
+        # so recording an absolute source path there would make hawk-doctor report "source missing"
+        # for every skill on the next run. Record `-` instead and let doctor skip the comparison.
+        if [[ -n "$SCRIPT_DIR" ]]; then
+          psrc="$SOURCE_DIR/${pname#"$prefix"}"
+        else
+          psrc="-"
+        fi
+        printf '%s\t%s\t%s\n' "$pname" "$phash" "$psrc" >>"$tmp_manifest"
+        mirrored=$((mirrored + 1))
+      done
+    fi
+    mv "$tmp_manifest" "$manifest"
+    TMP_FILES_CLEANUP=()   # consumed: the temp file is now the manifest
+    printf '   %s✓%s %s %s(%d skills mirrored)%s\n' \
+      "${GREEN}" "${RESET}" "$agents_dir" "${DIM}" "$mirrored" "${RESET}"
+    sub "portable copy written; run scripts/hawk-doctor.sh to check drift"
   fi
 fi
 

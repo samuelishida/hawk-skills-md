@@ -1,6 +1,10 @@
 ---
 name: plan-small
-description: Plan a small, single-PR change. Writes a technical plan to .plans/<slug>/plan.md, asks only the questions whose answers are not in the code, surfaces core assumptions and decisions alongside questions, then runs an independent self-review subagent (blind to the plan file) that improves the plan before showing it to the user. Use when the user wants to add a feature, endpoint, component, or config change that fits in one PR.
+description: Plan a small, single-PR change. Writes a technical plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`), asks only the questions whose answers are not in the code, surfaces core assumptions and decisions alongside questions, then runs an independent self-review subagent (blind to the plan file) that improves the plan before showing it to the user. Use when the user wants to add a feature, endpoint, component, or config change that fits in one PR.
+metadata:
+  version: "1.0"
+  owner: hawk-skills
+  last-reviewed: "2026-09-25"
 ---
 
 # Plan a Small Feature
@@ -125,7 +129,8 @@ S | M | L
 After the plan file is written, call the `plan-reviewer` subagent.
 Its system prompt — anti-bias contract, the eight review dimensions,
 severity rules, and output format — lives in
-`~/.claude/agents/plan-reviewer.md`. The orchestrator's per-call
+the `plan-reviewer` agent profile shipped in this repo's `agents/` directory (Claude Code installs
+it at `~/.claude/agents/plan-reviewer.md`). The orchestrator's per-call
 user prompt contains only the plan content and the relevant
 standards/common-mistakes:
 
@@ -207,9 +212,5 @@ does.
 
 ## Calling models via Ollama
 
-Always set `num_predict` in `/api/chat` options — too small → empty
-`content`; uncapped → runaway. Recommended: `temperature: 0.7`,
-`top_p: 0.9`, `num_batch: 512`, `repeat_penalty: 1.1`, `repeat_last_n: 64`.
-Empty content + long thinking → raise `num_predict`; huge output → cap
-missing. Prefer 4-bit quants for tool calling. Full detail: README →
-"Calling models via Ollama".
+Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
+run away. Recommended options and the failure modes: README → "Calling models via Ollama".
