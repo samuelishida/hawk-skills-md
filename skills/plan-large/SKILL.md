@@ -312,8 +312,3 @@ the normal merge/apply pipeline.
 
 
 
-
-## Calling models via Ollama
-
-Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
-run away. Recommended options and the failure modes: README → "Calling models via Ollama".

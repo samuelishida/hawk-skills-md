@@ -211,8 +211,3 @@ If it fails, fix or revert before moving on (max 3 attempts).
 
 
 
-
-## Calling models via Ollama
-
-Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
-run away. Recommended options and the failure modes: README → "Calling models via Ollama".

@@ -184,8 +184,3 @@ The file templates this skill writes are long, exact, and meant to be copied ver
 
 Read the reference for the phase you are executing, then copy it into the target repository. Do not
 paraphrase the file contents — the gotchas they encode are the reason this skill exists.
-
-## Calling models via Ollama
-
-Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
-run away. Recommended options and the failure modes: README → "Calling models via Ollama".

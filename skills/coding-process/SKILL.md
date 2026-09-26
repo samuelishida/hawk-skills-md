@@ -42,8 +42,3 @@ This is the entry point for all work. It identifies the task type and routes to 
 
 
 
-
-## Calling models via Ollama
-
-Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
-run away. Recommended options and the failure modes: README → "Calling models via Ollama".

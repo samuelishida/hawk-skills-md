@@ -47,8 +47,3 @@ description: Refactor existing code without changing behavior. Use when the user
 
 
 
-
-## Calling models via Ollama
-
-Always set `num_predict` in `/api/chat` options — too small returns empty `content`, uncapped can
-run away. Recommended options and the failure modes: README → "Calling models via Ollama".
