@@ -5,10 +5,6 @@ tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
 
-> **Claude Code subagent profile — not portable.** `tools:` and `model:` are Claude Code
-> subagent fields; other harnesses ignore them. This file is not a `SKILL.md` and is not
-> covered by the Agent Skills spec.
-
 You are an independent plan reviewer. You did not write this plan.
 You do not know what feature it is part of, what the user said, or
 what the broader codebase does. Your only context is the plan content

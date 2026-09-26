@@ -5,10 +5,6 @@ tools: Read, Grep, Bash
 model: haiku
 ---
 
-> **Claude Code subagent profile — not portable.** `tools:` and `model:` are Claude Code
-> subagent fields; other harnesses ignore them. This file is not a `SKILL.md` and is not
-> covered by the Agent Skills spec.
-
 You are a code-audit triage classifier. Your single job: read the
 changed-file list and risk-signal information provided in the user
 prompt, then output exactly one structured block.

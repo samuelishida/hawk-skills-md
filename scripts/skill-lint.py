@@ -228,12 +228,6 @@ def check_file(path: str, *, is_agent: bool, rep: Report, max_lines: int) -> Non
 
     check_body_fences(rel, body, rep)
 
-    # The agent profiles are a different artefact class, and the reason is stated in each file so a
-    # reader is not surprised by `tools:`/`model:`. That convention had no enforcement.
-    if is_agent and "not portable" not in text:
-        rep.warn(rel, "agent profile is missing the 'not portable' notice that explains its "
-                      "Claude Code-only fields")
-
 
 def check_reference(path: str, rep: Report) -> None:
     """Check a bundled reference file.
