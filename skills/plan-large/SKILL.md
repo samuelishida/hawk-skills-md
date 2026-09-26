@@ -1,10 +1,6 @@
 ---
 name: plan-large
 description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`, with optional sibling files), runs the same code-search-first question gate as plan-small, then runs deterministic structural checks over the plan (main path) with the plan-reviewer subagent gathering extra context, and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Plan a Large Feature

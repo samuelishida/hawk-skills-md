@@ -1,10 +1,6 @@
 ---
 name: implement-plan-audited
 description: Execute a plan increment-by-increment with deterministic `rg` anti-pattern checks as the main audit path at strategic checkpoints, and audit-* subagents gathering extra context. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits. Use when an approved plan should be executed increment-by-increment with deterministic checks at each checkpoint, including unattended (`mode=auto`) runs.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Implement Plan (Audited)

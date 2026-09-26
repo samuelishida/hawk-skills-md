@@ -2,10 +2,6 @@
 name: init-phoenix
 description: Initialize a full Phoenix project from an AI-scaffold repo. Generates Docker environment, Makefile, standards, and config with all BEAM/macOS/Docker gotchas pre-solved. Invoked directly, not routed from coding-process. Use when starting a Phoenix project from a bare AI-scaffold repo and the Docker environment, Makefile, and standards files need to be bootstrapped.
 disable-model-invocation: true
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Initialize a Phoenix Project

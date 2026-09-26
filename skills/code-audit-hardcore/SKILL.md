@@ -1,10 +1,6 @@
 ---
 name: code-audit-hardcore
 description: Aggressive cleanup audit scoped to the user's specified changes. Same deterministic-first review as code-audit (audit-* subagents gather context), plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large. Use when the user wants their current changes — and the code tangibly related to them — aggressively cleaned up, not merely reviewed.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Code Audit (Hardcore)

@@ -2,10 +2,6 @@
 name: cap
 description: Stage all changes, commit with a short message that matches the repo's existing commit style, and push. Use when the user wants to ship the current diff with no fuss.
 disable-model-invocation: true
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Cap

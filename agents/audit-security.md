@@ -3,10 +3,6 @@ name: audit-security
 description: Security context gatherer for hawk-skills code audits. Reads diffs for input validation, authn/authz boundaries, injection, XSS, SSRF, secret handling, and prompt-injection trust boundaries, and reports raw observations back to the orchestrator. Used internally by hawk-skills audit fan-out — not intended for direct invocation.
 tools: Read, Grep, Glob, Bash
 model: sonnet
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 > **Claude Code subagent profile — not portable.** `tools:` and `model:` are Claude Code

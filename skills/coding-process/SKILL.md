@@ -1,10 +1,6 @@
 ---
 name: coding-process
 description: Entry point for all work. Identifies your task type and routes to the right workflow skill. Start here when beginning any task.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Coding Process

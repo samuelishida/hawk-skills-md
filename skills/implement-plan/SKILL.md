@@ -1,10 +1,6 @@
 ---
 name: implement-plan
 description: Execute an approved plan file systematically across increments, respecting dependencies and verifying at each step. Designed for fresh sessions with no prior context. Invoked directly, not routed from coding-process. Use when an approved plan file is ready to execute in a fresh session with no prior context.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Implement a Plan

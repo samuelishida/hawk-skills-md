@@ -254,7 +254,7 @@ What does **not** travel:
 | `~/.claude/agents/<name>.md` references in skill bodies | Claude Code only | Other harnesses report the path as missing |
 | Tool names in prose (`Read`, `Grep`, `Bash`) | Claude Code names | Read them as “your file-read / search / shell tool” |
 | `disable-model-invocation` | Claude Code, Cursor, VS Code, Pi | Not in the spec table, but widely implemented |
-| `metadata.version` / `owner` / `last-reviewed` | Everywhere | Kept under `metadata` because a top-level `version` is not a spec field |
+| `metadata:` (`version` / `owner` / `last-reviewed`) | **Deliberately absent** | Not a spec field, and the claude.ai / Skills API packaging path rejects frontmatter it does not know. Staleness reads git history instead |
 
 Installed paths differ per harness, which is why `--portable` exists:
 `.agents/skills/` is read by Codex, Cursor, Copilot/VS Code, Gemini CLI, OpenCode and Pi;
@@ -273,10 +273,12 @@ optimise for trigger keywords ("Use when the user…") and leave the grammar alo
 
 ### Staleness
 
-Each skill carries `metadata.last-reviewed`. `compound` is the loop that keeps it honest: after a
-work cycle it writes what the cycle taught into `.agents/learnings/`. `scripts/hawk-doctor.sh`
-reports skills that have not been reviewed in 90 days, because skills rot like documentation —
-the product, the model, and the platform all move.
+`scripts/hawk-doctor.sh` reports skills whose **last commit** is older than 90 days, because skills rot
+like documentation — the product, the model, and the platform all move. The date comes from git, not
+from the file: it used to live in `metadata.last-reviewed`, which meant (a) the packaging path rejected
+the frontmatter, and (b) the date could be edited to look fresh without anything changing. A commit date
+cannot be forgotten. `compound` is the loop that keeps it honest: after a work cycle it writes what the
+cycle taught into `.agents/learnings/`.
 
 ### Security
 

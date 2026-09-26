@@ -1,10 +1,6 @@
 ---
 name: plan-small
 description: Plan a small, single-PR change. Writes a technical plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`), asks only the questions whose answers are not in the code, surfaces core assumptions and decisions alongside questions, then runs an independent self-review subagent (blind to the plan file) that improves the plan before showing it to the user. Use when the user wants to add a feature, endpoint, component, or config change that fits in one PR.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Plan a Small Feature

@@ -270,28 +270,38 @@ fi
 
 # ─── 3. staleness ──────────────────────────────────────────────────────────────
 
+# Used to read `metadata.last-reviewed` from each SKILL.md. That field is gone: the claude.ai /
+# Skills API packaging path rejects frontmatter it does not know, so the date lives in git instead —
+# which also cannot be forgotten or hand-edited to look fresh.
 if [[ -d "$SOURCE_ROOT/skills" ]]; then
   today="$(date +%s)"
-  for src in "$SOURCE_ROOT"/skills/*/SKILL.md; do
-    [[ -f "$src" ]] || continue
-    reviewed="$(awk '
-      /^---[[:space:]]*$/ { fence++; if (fence == 2) exit; next }
-      fence == 1 && /^[[:space:]]+last-reviewed:/ { sub(/^[[:space:]]+last-reviewed:[[:space:]]*/, ""); gsub(/["[:space:]\r]/, ""); print; exit }
-    ' "$src")"
-    skill="$(basename "$(dirname "$src")")"
-    if [[ -z "$reviewed" ]]; then
-      emit warn "$skill" "no metadata.last-reviewed — add one so staleness is detectable"
-      continue
-    fi
-    if ! reviewed_epoch="$(date -d "$reviewed" +%s 2>/dev/null || date -j -f "%Y-%m-%d" "$reviewed" +%s 2>/dev/null)"; then
-      emit warn "$skill" "metadata.last-reviewed '$reviewed' is not a parseable date"
-      continue
-    fi
-    age_days=$(( (today - reviewed_epoch) / 86400 ))
-    if (( age_days > STALE_DAYS )); then
-      emit warn "$skill" "not reviewed in ${age_days} days (> ${STALE_DAYS}) — skills rot like docs"
-    fi
-  done
+  have_git=0
+  if command -v git >/dev/null 2>&1 && git -C "$SOURCE_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    have_git=1
+  else
+    emit warn "staleness" "not a git checkout — staleness cannot be determined (skipping)"
+  fi
+  if (( have_git )); then
+    for src in "$SOURCE_ROOT"/skills/*/SKILL.md; do
+      [[ -f "$src" ]] || continue
+      skill="$(basename "$(dirname "$src")")"
+      # Last commit that touched this skill, as YYYY-MM-DD. Untracked or never-committed files have
+      # no date; that is reported rather than silently treated as fresh.
+      reviewed="$(git -C "$SOURCE_ROOT" log -1 --format=%cs -- "skills/$skill/SKILL.md" 2>/dev/null)"
+      if [[ -z "$reviewed" ]]; then
+        emit warn "$skill" "no commit history for this skill — staleness is unknown"
+        continue
+      fi
+      if ! reviewed_epoch="$(date -d "$reviewed" +%s 2>/dev/null || date -j -f "%Y-%m-%d" "$reviewed" +%s 2>/dev/null)"; then
+        emit warn "$skill" "git gave an unparseable date '$reviewed'"
+        continue
+      fi
+      age_days=$(( (today - reviewed_epoch) / 86400 ))
+      if (( age_days > STALE_DAYS )); then
+        emit warn "$skill" "not touched in ${age_days} days (> ${STALE_DAYS}) — skills rot like docs"
+      fi
+    done
+  fi
 fi
 
 # ─── 4. spec lint ──────────────────────────────────────────────────────────────

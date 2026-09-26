@@ -1,10 +1,6 @@
 ---
 name: review-plan
 description: Stress-test a plan file before committing to implementation. Catches architectural mistakes, convention violations, and missing dependencies while changes are still cheap. Invoked directly, not routed from coding-process. Use when a plan file exists and you want it stress-tested before implementation starts.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Review a Plan

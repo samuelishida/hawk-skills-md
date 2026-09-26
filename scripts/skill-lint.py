@@ -10,7 +10,6 @@ plus the portability and size budgets this repo cares about.
 Usage:
     python3 scripts/skill-lint.py                 # validate skills/ and agents/
     python3 scripts/skill-lint.py --json          # machine-readable output
-    python3 scripts/skill-lint.py --add-metadata  # insert a metadata block where missing
     python3 scripts/skill-lint.py --max-lines 500 # override the body line budget
 
 Exit codes: 0 = no errors (warnings allowed), 1 = at least one error, 2 = usage error.
@@ -19,12 +18,10 @@ Exit codes: 0 = no errors (warnings allowed), 1 = at least one error, 2 = usage 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import re
 import sys
-import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS_DIR = os.path.join(ROOT, "skills")
@@ -33,7 +30,10 @@ AGENTS_DIR = os.path.join(ROOT, "agents")
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # Required + optional spec fields, plus the Claude Code extension fields this repo may use.
-SPEC_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+# `metadata` is deliberately NOT a permitted field: the claude.ai / Skills API packaging path rejects
+# frontmatter it does not know, and a version/owner/date trio inside the file nobody validates is worse
+# than no trio at all. Staleness comes from git history instead (scripts/hawk-doctor.sh).
+SPEC_FIELDS = {"name", "description", "license", "compatibility", "allowed-tools"}
 CLAUDE_CODE_FIELDS = {
     "when_to_use",
     "argument-hint",
@@ -52,7 +52,7 @@ CLAUDE_CODE_FIELDS = {
 }
 # Subagent profile files are a different artefact from SKILL.md; they legitimately carry
 # `tools`/`model` and are never validated by the Skills API.
-AGENT_FIELDS = {"name", "description", "tools", "model", "metadata"}
+AGENT_FIELDS = {"name", "description", "tools", "model"}
 
 BODY_LINE_BUDGET = 500
 BODY_TOKEN_BUDGET = 5000  # spec: "< 5000 tokens recommended", measured as chars/4
@@ -217,7 +217,7 @@ def check_file(path: str, *, is_agent: bool, rep: Report, max_lines: int) -> Non
         if key not in allowed:
             rep.err(rel, f"field `{key}` is not allowed here (allowed: {', '.join(sorted(allowed))})")
     if "version" in keys:
-        rep.err(rel, "top-level `version` is not a spec field — use `metadata.version`")
+        rep.err(rel, "top-level `version` is not a spec field")
     if "tools" in keys and not is_agent:
         rep.warn(rel, "`tools` is not a SKILL.md field in any harness (use `allowed-tools`); "
                       "harmless but ignored")
@@ -233,57 +233,6 @@ def check_file(path: str, *, is_agent: bool, rep: Report, max_lines: int) -> Non
     if is_agent and "not portable" not in text:
         rep.warn(rel, "agent profile is missing the 'not portable' notice that explains its "
                       "Claude Code-only fields")
-
-    if "metadata" not in keys:
-        rep.warn(rel, "no `metadata` block (version/owner/last-reviewed) — nothing for a staleness "
-                      "policy to read")
-
-
-def add_metadata(path: str) -> bool:
-    """Insert a metadata block. Refuses symlinks and writes atomically (temp + os.replace)."""
-    # `os.path.isfile` follows links, so a skill file symlinked outside the tree would be rewritten
-    # in place. Refuse instead of following.
-    if os.path.islink(path):
-        raise RuntimeError(f"{path} is a symlink; refusing to rewrite through it")
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    fm, _body, _leading, closed = split_frontmatter(text)
-    # Without a closing fence the insertion index would land inside the body and write YAML into prose.
-    if not fm or not closed or fm_get(fm, "metadata") is not None:
-        return False
-    if any(line.strip() == "metadata:" for line in fm):
-        return False
-    lines = text.split("\n")
-    # Insert after the last top-level scalar line of the frontmatter block.
-    end = None
-    for idx, line in enumerate(lines):
-        if idx == 0:
-            continue
-        if line.strip() == "---":
-            end = idx
-            break
-    if end is None:
-        return False
-    block = [
-        "metadata:",
-        '  version: "1.0"',
-        "  owner: hawk-skills",
-        f'  last-reviewed: "{__import__("datetime").date.today().isoformat()}"',
-    ]
-    lines[end:end] = block
-    new_text = "\n".join(lines)
-    # Atomic: a crash or a full disk must not leave a partially written SKILL.md.
-    directory = os.path.dirname(path) or "."
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".skill-lint.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(new_text)
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-    return True
 
 
 def check_reference(path: str, rep: Report) -> None:
@@ -316,7 +265,6 @@ def check_reference(path: str, rep: Report) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON")
-    ap.add_argument("--add-metadata", action="store_true", help="insert a metadata block where missing")
     ap.add_argument("--max-lines", type=int, default=BODY_LINE_BUDGET)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
@@ -344,50 +292,20 @@ def main() -> int:
         print("skill-lint: no SKILL.md files found", file=sys.stderr)
         return 2
 
-    # ── validate first ──────────────────────────────────────────────────────────
-    # The rewrite used to run before validation, so a failing tree was mutated anyway and there was
-    # no record of which files a failed run had touched. Check, then (only if clean) rewrite, then
-    # re-check so the reported state is the post-write state.
+    # ── validate ────────────────────────────────────────────────────────────────
     rep = Report()
     for path, is_agent in targets:
         check_file(path, is_agent=is_agent, rep=rep, max_lines=args.max_lines)
     for ref in references:
         check_reference(ref, rep)
 
-    changed = 0
-    if args.add_metadata:
-        if rep.errors:
-            print(f"skill-lint: refusing --add-metadata — {len(rep.errors)} error(s) to fix first:",
-                  file=sys.stderr)
-            for line in rep.errors:
-                print(f"  ERROR   {line}", file=sys.stderr)
-            return 1
-        # Agents too: their frontmatter accepts `metadata`, and the staleness signal covered only
-        # skills before, so the 7 installed agent profiles had no version, owner, or review date.
-        for path, _is_agent in targets:
-            if not os.path.isfile(path):
-                continue
-            try:
-                if add_metadata(path):
-                    changed += 1
-            except (OSError, RuntimeError, UnicodeDecodeError) as exc:
-                print(f"skill-lint: {exc}", file=sys.stderr)
-                return 1
-        # Re-validate the rewritten files: the metadata insert must not break anything.
-        rep = Report()
-        for path, is_agent in targets:
-            check_file(path, is_agent=is_agent, rep=rep, max_lines=args.max_lines)
-        for ref in references:
-            check_reference(ref, rep)
-
     if args.json:
         print(json.dumps(
-            {"files": rep.files, "errors": rep.errors, "warnings": rep.warnings, "metadata_added": changed},
+            {"files": rep.files, "errors": rep.errors, "warnings": rep.warnings},
             indent=2,
         ))
     elif not args.quiet:
-        print(f"skill-lint: {rep.files} files, {len(rep.errors)} errors, {len(rep.warnings)} warnings"
-              + (f", {changed} metadata blocks added" if args.add_metadata else ""))
+        print(f"skill-lint: {rep.files} files, {len(rep.errors)} errors, {len(rep.warnings)} warnings")
         for line in rep.errors:
             print(f"  ERROR   {line}")
         for line in rep.warnings:

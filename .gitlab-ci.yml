@@ -1,12 +1,20 @@
 # CI: keep the skill files spec-conformant and the shells syntactically valid.
 # Deliberately cheap and deterministic — no agent runs, no network.
+#
+# Two jobs because the tooling needs two runtimes, and mixing them is what broke the first run:
+# the eval-detector self-test needs python3, which `bash:5` does not have, and `python:3.12-alpine`
+# has no bash, which the eval runner's shebang needs.
+#
+# Images are tag-pinned, not digest-pinned: a digest pin would silently stop receiving the security
+# rebuilds these tags exist for. Bumping a tag is a deliberate act.
 
 stages:
   - check
 
 skill-lint:
   stage: check
-  image: python:3.12-alpine
+  # Debian-based, so it has bash (the eval runner is a bash script) as well as python3 and awk.
+  image: python:3.12-slim
   script:
     # Fails on spec errors: frontmatter, name rules, description limits, unclosed code
     # fences, and the body budgets (500 lines / ~5000 tokens).
@@ -23,20 +31,9 @@ skill-lint:
       else
         echo "no eval files present; nothing to validate"
       fi
-
-shell-syntax:
-  stage: check
-  image: bash:5
-  script:
-    - |
-      # Globbed, so a newly added script is covered without editing this list, and statusline.sh —
-      # which the installer ships as an executable — is no longer the one file CI ignored.
-      for s in install.sh uninstall.sh statusline/statusline.sh scripts/*.sh; do
-        [ -e "$s" ] || continue
-        bash -n "$s" || exit 1
-      done
-    # The detector's decision function is the load-bearing part of the eval runner: run its
-    # self-test-shaped cases against fixed transcripts so a regression cannot pass CI.
+    # The detector's decision function is the load-bearing part of the eval runner. These two cases
+    # pin its core claim: a transcript that merely CONTAINS the skill catalog is not an invocation,
+    # while an actual read of the skill file is.
     - |
       printf '%s\n' '{"type":"message_start","message":{"role":"system","sections":{"skills":"<skill><name>cap</name><location>/u/skills/cap/SKILL.md</location>"}}}' > /tmp/catalog-only.json
       printf '%s\n' '{"type":"tool_execution_start","toolName":"read","args":{"path":"/u/skills/cap/SKILL.md"}}' > /tmp/real-read.json
@@ -46,3 +43,28 @@ shell-syntax:
       fi
       # a real read MUST count
       python3 scripts/eval-detect.py --mode pi-json --skill cap --transcript /tmp/real-read.json || { echo "FAIL: read not detected"; exit 1; }
+
+shell-syntax:
+  stage: check
+  image: bash:5
+  script:
+    # Bash only — nothing here may need python3.
+    - |
+      # Globbed, so a newly added script is covered without editing this list, and statusline.sh —
+      # which the installer ships as an executable — is no longer the one file CI ignored.
+      for s in install.sh uninstall.sh statusline/statusline.sh scripts/*.sh; do
+        [ -e "$s" ] || continue
+        bash -n "$s" || exit 1
+      done
+    # A script that ships with a shebang but without the exec bit is a script users cannot run:
+    # this is what the first pipeline caught, on scripts/run-skill-evals.sh.
+    - |
+      rc=0
+      for s in install.sh uninstall.sh statusline/statusline.sh scripts/*.sh scripts/*.py; do
+        [ -e "$s" ] || continue
+        if [ ! -x "$s" ]; then
+          echo "FAIL: $s has no executable bit (git mode $(git ls-files -s "$s" 2>/dev/null | cut -d' ' -f1))"
+          rc=1
+        fi
+      done
+      exit $rc

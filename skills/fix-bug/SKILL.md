@@ -1,10 +1,6 @@
 ---
 name: fix-bug
 description: Fix a bug via hypothesis-first root cause analysis. Always considers online research at the hypothesis stage; uses WebSearch/WebFetch when heuristics indicate the root cause is likely outside the codebase (third-party library, framework quirk, version-specific behavior). Use when the user reports a symptom and needs the cause found and fixed.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Fix a Bug

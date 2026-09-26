@@ -1,10 +1,6 @@
 ---
 name: review-large-pr
 description: Review a large pull request (30+ changed files) using chunked review with synthesis. Each chunk is reviewed by deterministic `rg` anti-pattern checks (main path), with optional audit-* subagents gathering extra context, then synthesized into one consolidated report. Use when a PR is too large for a single audit pass.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # Review a Large PR

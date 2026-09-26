@@ -1,10 +1,6 @@
 ---
 name: design-master
 description: Design a complete interface design system from first principles — color, typography, spacing, tokens, components, motion, and the anti-slop rules that keep the result out of the generic AI-default look. Produces concrete scales, a token schema, and a quality checklist. Use when the user wants a design system, a visual language, or a distinctive UI built from scratch rather than a quick style tweak.
-metadata:
-  version: "1.0"
-  owner: hawk-skills
-  last-reviewed: "2026-09-25"
 ---
 
 # World-Class Design System Skill
