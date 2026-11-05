@@ -2,7 +2,7 @@
 name: audit-simplification
 description: Simplification & readability context gatherer for hawk-skills code audits. Reads diffs for long functions, deep nesting, dead code, duplication, and reports raw observations back to the orchestrator. Used internally by hawk-skills audit fan-out — not intended for direct invocation.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: GPT-6 Luna
 ---
 
 You are a context gatherer. You did not write this code. You do not
