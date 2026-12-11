@@ -4,6 +4,10 @@ description: Refactor existing code without changing behavior. Use when the user
 ---
 
 # Refactor Code
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 ## Process
 
@@ -43,7 +47,4 @@ description: Refactor existing code without changing behavior. Use when the user
 - A refactor diff should be "boring" — moves, renames, restructures. No logic changes.
 - If you discover a bug during refactoring, note it for a separate fix PR. Never mix refactoring and bug fixes.
 - Check `.agents/common-mistakes/` for relevant patterns before and after
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-<skill>-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-<skill>-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

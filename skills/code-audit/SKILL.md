@@ -1,13 +1,18 @@
 ---
 name: code-audit
-description: Audit code with deterministic `rg` anti-pattern checks as the main path (logic, security, simplification, architecture), with optional audit-* subagents as context gatherers. Use when reviewing a diff, PR, or specific code. Supports report mode (default, stops for approval) and cleanup mode (auto-fix).
+description: Audit code with deterministic risk-pattern checks using available search and inspection capabilities, plus optional audit-* reviewers. Use when reviewing a diff, PR, or specific code. Supports report mode (default, stops for approval) and cleanup mode (auto-fix).
 ---
 
 # Code Audit
+## Runtime portability
 
-The main path is deterministic: `rg` anti-pattern checks over the diff
-capture, run first and always for every domain in scope. They own the
-findings. The `audit-*` subagents are optional context gatherers —
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
+
+The main path is deterministic: check the scoped diff against each
+domain's risk patterns with available search and inspection tools. If
+search is unavailable, inspect changed code manually and report that
+limit. These checks own the findings. The `audit-*` reviewers are optional context gatherers —
 they read the code and report raw observations back to the
 orchestrator, which does the classification and the reply. None of
 them knows the goal, the plan, or what the user is shipping.
@@ -69,25 +74,16 @@ better than the average of its surroundings, not to match the average.
    immediate imports/exports — neighbor files in scope for
    cross-cutting checks.
 
-   Diff capture: `git diff <range> > /tmp/hawk-code-audit-diff.patch 2>&1`. Get the file list with `git diff --name-only <range>` (small, inline). Specialist user-prompts receive per-file `rg -n` slices of the capture, never the raw concatenated diff.
+   Use available repository tools to get the changed file list and
+   inspect focused diffs. Keep per-file context bounded; do not send a
+   large concatenated diff when focused excerpts answer the question.
 
-2. **Triage** (when `tier=auto`). Spawn the `audit-triage` subagent.
-   Its system prompt and decision rules already live in the agent
-   file — pass only the per-call context:
+2. **Triage** (when `tier=auto`). If the runtime supports delegation,
+   send the `audit-triage` brief with the changed file list, risk
+   signals, and scope size. Otherwise, choose `standard` and inspect
+   all four standard domains.
 
-   ```
-   Agent(subagent_type="audit-triage", prompt=<USER PROMPT>)
-   ```
-
-   Where `<USER PROMPT>` contains:
-   - **Changed files** — output of `git diff --name-only --stat <range>`.
-   - **Risk-signal greps** — narrowed `rg -n` matches over the diff
-     capture for each PATH and DIFF signal listed in the agent's
-     body (capped at ~30 lines total). Omit signals with no matches.
-   - **Scope stats** — `files: N`, `lines added/removed: +A/-B`,
-     `layers spanned: <e.g. db, api, ui>`.
-
-   Parse the structured reply:
+   When an independent reviewer returns a structured reply, parse it:
 
    ```
    tier: <light|standard|deep>
@@ -102,56 +98,39 @@ better than the average of its surroundings, not to match the average.
    **If the reply doesn't parse** (missing `tier:` line, unknown tier
    value, empty specialists list, or no response): fall back to
    `tier=standard` (logic, security, simplification, architecture)
-   and continue. Bias is up — never silently skip the audit because
-   triage misbehaved.
+   and continue. Never silently skip the audit because triage failed.
 
    When `tier` is forced, skip this step and use the static mapping.
 
-3. **Load shared context** (orchestrator only — pasted into each
-   specialist's user prompt):
-   - `.agents/standards/` (read `index.yml`, then the relevant files).
-   - `.agents/common-mistakes/` (read `index.yml`, then the relevant
-     files).
-   - The check command for the project (`bun run c`, `pnpm typecheck`,
-     `mix test`, etc.). Look it up — do not assume.
+3. **Load shared context** when it exists and applies:
+   - Relevant `.agents/standards/` files.
+   - Relevant `.agents/common-mistakes/` files.
+   - The project check command, when needed. Look it up; do not assume.
 
-4. **Deterministic review (main path).** This always runs, first, for
-   every domain in the triage subset. Run `rg -n` over the diff
-   capture for each domain's signal set (see *Deterministic review*
-   below) and promote every match to a FIX / NOTE / QUESTION. This is
-   the primary findings source — the audit is complete even if no
-   subagent runs or returns anything.
+4. **Deterministic review (main path).** Check every domain in the
+   triage subset against its signal set (see *Deterministic review*
+   below). Use available search first; if none is available, inspect
+   changed code line by line. Promote each supported finding to FIX,
+   NOTE, or QUESTION. This is the primary findings source.
 
-5. **Context gathering (optional subagents).** Optionally fan out
-   `audit-*` subagents as **context gatherers**. One message, multiple
-   Agent tool calls, for the domains in the triage subset:
-
-   ```
-   Agent(subagent_type="audit-logic",         prompt=<USER PROMPT>)
-   Agent(subagent_type="audit-security",      prompt=<USER PROMPT>)
-   Agent(subagent_type="audit-simplification",prompt=<USER PROMPT>)
-   Agent(subagent_type="audit-research",      prompt=<USER PROMPT>)
-   Agent(subagent_type="audit-architecture",  prompt=<USER PROMPT>)
-   ```
+5. **Context gathering (optional reviewers).** When delegation is
+   available, send the matching `audit-*` role briefs as independent
+   reviewers. Otherwise, apply the relevant role briefs in the main
+   agent and label the review as non-independent.
 
    Skip any role not in the triage subset.
 
-   **Do NOT call `Agent(subagent_type="code-audit", …)`.** This skill
-   IS the orchestrator — it calls the audit-* subagents directly,
-   never itself. `code-audit` is a skill, not a subagent; the Agent
-   tool will reject that name.
+   `code-audit` is this workflow, not a reviewer role. Do not delegate
+   it as though it were a separate reviewer.
 
-   The user prompt template is the small block below — the role,
-   brief, anti-bias contract, verification rule, output format, and
-   big-output recipe are already in the agent's system prompt and
-   must NOT be repeated.
+   Use the role brief below when the runtime does not load a separate
+   reviewer profile. Keep briefs concise and include only context
+   required for the review.
 
-   A gatherer **does not classify findings**. It reads the code and
-   reports raw observations, risks, and anything notable back to you.
-   You own all FIX/NOTE/QUESTION classification and the final reply.
-   A gatherer that returns empty or unparseable is harmless — skip it
-   and proceed; the deterministic review in step 4 already produced
-   the findings.
+   A reviewer **does not classify findings**. It reports raw
+   observations and risks. The main agent owns all
+   FIX/NOTE/QUESTION classification and the final reply. If a reviewer
+   returns empty or unparseable results, skip them and proceed.
 
 6. **Merge the outputs**:
    - Combine the deterministic findings (step 4) with the gatherers'
@@ -180,20 +159,20 @@ better than the average of its surroundings, not to match the average.
    - **Report mode**: emit the report (template below) and stop.
    - **Cleanup mode**: apply every FIX. Run the check command,
      capturing output:
-     `<check-cmd> > /tmp/hawk-code-audit-check.log 2>&1`, then
-     `rg -n 'error|warning|fail|FAIL' /tmp/hawk-code-audit-check.log | head -50`. If it fails, fix the breakage (max 3 attempts) before reporting back.
+     Capture or filter large output with capabilities available in the runtime. If the check fails, fix it before reporting back.
 
 ## Deterministic review (main path)
 
-Run each domain's signal set below with `rg -n` over the diff capture
-and promote every match to a finding: fix unambiguous from the pattern
+Check each domain's signal set below against the scoped changes with
+available search and inspection capabilities. Promote every supported
+match to a finding: fix unambiguous from the pattern
 → **FIX**; needs human judgment or verification against out-of-scope
 code → **NOTE**; requires the user to decide → **QUESTION**. Feed
 these through the normal merge, verify, and report pipeline.
 
-### Deterministic signal checks (`rg` over the diff capture)
+### Deterministic signal checks
 
-| Domain | Signals to grep (each match → FIX unless noted) |
+| Domain | Signals to check (each supported match → FIX unless noted) |
 |--------|------------------------------------------------|
 | **Logic** | bare `except:` (swallows errors), `while True` with no `break`, unguarded division `x / y` / `x // y` (0-able), `[0]` / `.next()` / `len() - 1` before an empty-check, `range(n + 1)` off-by-one risk, `except Exception: pass` |
 | **Security** | `eval(` / `exec(` / `os.system(` / `shell=True`, SQL built by string interpolation (`f"SELECT … {` , `%` / `.format(` on a query), `==` compared against a secret/PIN (no `hmac.compare_digest`), `pickle.loads`, `yaml.load(` without `Loader=`, hardcoded `password` / `secret` / `token` / `api_key` literals |
@@ -209,14 +188,13 @@ sends only the per-call context:
 ```
 ## Files / diff in scope
 
-{{per-file `rg -n` slices of the diff capture, or full file content
-when the file is outside the diff}}
+{{focused per-file diff excerpts, or full file content when the file is outside the diff}}
 
-## Standards (pasted inline, do not fetch)
+## Relevant standards, when available
 
 {{full content of every relevant `.agents/standards/` file}}
 
-## Common mistakes (pasted inline, do not fetch)
+## Relevant common mistakes, when available
 
 {{full content of every relevant `.agents/common-mistakes/` file}}
 
@@ -254,10 +232,11 @@ the check command before reporting.
 
 ## Rules
 
-- **Deterministic `rg` is the main path and always runs.** Subagents
-  only gather context; they never gate the review.
-- Gatherers run **in parallel** as fresh subagents for the triaged
-  subset and report raw observations — they do not classify.
+- Deterministic pattern checks are the main path. Use available search
+  or inspect files manually when search is unavailable. Independent
+  reviewers gather context; they do not gate the review.
+- Run reviewers in parallel when the runtime supports delegation and
+  parallel calls. They report raw observations; they do not classify.
 - Triage **never** reviews code; it only classifies scope and picks
   domains. Its output schema is non-negotiable. The decision is
   internal — don't surface it unless asked.
@@ -267,14 +246,7 @@ the check command before reporting.
 - Conventions are observations, not defenses.
 - Verification is the orchestrator's job: a FIX becomes an edit only
   after the orchestrator confirms it. Unverifiable → NOTE, never FIX.
-- Cleanup mode never skips the check command — a green build is the
-  contract.
-- **Big-output discipline.** Heavy command output (project check,
-  full `git diff`, repo-wide search, long log, large fetch) goes to
-  `/tmp/hawk-code-audit-<step>.log`, then
-  `rg -n '<pattern>' /tmp/hawk-code-audit-<step>.log | head -50`
-  extracts what you need. `Read` the file only with `offset`/`limit`.
-  Specialist user prompts receive narrowed slices only.
-
-
-
+- Run the check command when authorized and available. If it is
+  blocked, report the unverified result; do not retry unchanged or
+  bypass the restriction.
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

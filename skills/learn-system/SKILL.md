@@ -4,6 +4,10 @@ description: Explore and explain how a system, module, or codebase works. Use wh
 ---
 
 # Learn How Something Works
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 ## Process
 
@@ -13,7 +17,8 @@ description: Explore and explain how a system, module, or codebase works. Use wh
    - Key data structures and how they transform
    - Where important decisions/branching happens
 
-   In Claude Code, use the Explore subagent for this — it keeps the main context clean.
+   Delegate this exploration when the runtime supports it and separate
+   context would help. Otherwise, continue in the main agent.
 
 2. **Visual mental model**: Draw a diagram (mermaid or ASCII) showing:
    - Main components/modules
@@ -50,7 +55,4 @@ description: Explore and explain how a system, module, or codebase works. Use wh
 - When the user states their understanding, correct misconceptions specifically
 - Use diagrams to compress understanding
 - Write down what you learned — it compounds across sessions
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-learn-system-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-learn-system-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. Explore subagents must apply the same recipe to their captures.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

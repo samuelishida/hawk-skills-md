@@ -1,9 +1,13 @@
 ---
 name: plan-small
-description: Plan a small, single-PR change. Writes a technical plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`), asks only the questions whose answers are not in the code, surfaces core assumptions and decisions alongside questions, then runs an independent self-review subagent (blind to the plan file) that improves the plan before showing it to the user. Use when the user wants to add a feature, endpoint, component, or config change that fits in one PR.
+description: Plan a small, single-PR change. Writes a technical plan under `.plans/`, asks only questions the code cannot answer, surfaces assumptions, and reviews the plan before showing it. Use when the user asks for a plan or design needs review before implementation.
 ---
 
 # Plan a Small Feature
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 Small does not mean shallow. The output of this skill is a technical plan
 with concrete signatures, data shapes, and verification steps — detailed
@@ -42,18 +46,18 @@ implicit ones (scale, error tolerance, observability, etc.).
 Generate the top 3–6 questions whose answers will shape the plan. For
 **each** question:
 
-1. **Search the code first**. Use grep / Read / Explore. Look for:
+1. **Search the code first**. Use the available code-search and file-inspection capabilities. Look for:
    - Existing functions, helpers, or utilities that the answer would
      dictate.
    - Config files, schemas, types, or migrations that fix the answer.
    - Existing patterns in neighboring features.
 
-   For repo-wide searches that may return many hits, capture and narrow: `rg -n '<symbol>' . > /tmp/hawk-plan-small-search-<step>.log 2>&1`, then a second `rg` over the file or `Read` with `offset`/`limit`.
+   For searches that may return many hits, narrow the query or use available pagination, filtering, or output capture. Do not require a specific search tool, reader, or temporary path.
 2. If the answer is in the code, **do not ask the user**. Record it in
    the plan as `Answered from code: <answer> — see <file:line>`.
 3. If the answer is not in the code, hold the question for the user.
 
-Then, in **one** `AskUserQuestion` call, present **both**:
+Then, use the runtime's question mechanism once to present **both**:
 
 - The remaining questions.
 - The **core assumptions and decisions** the skill is currently
@@ -67,7 +71,7 @@ Then, in **one** `AskUserQuestion` call, present **both**:
     confirm or override."
 
 If there are no questions and no non-trivial assumptions, skip
-`AskUserQuestion` and proceed.
+user question and proceed.
 
 ### Step 4 — Write the plan to file
 
@@ -120,21 +124,18 @@ S | M | L
 - … (filled in by the self-review pass; empty initially)
 ```
 
-### Step 5 — Self-improving review (mandatory)
+### Step 5 — Review the plan
 
-After the plan file is written, call the `plan-reviewer` subagent.
-Its system prompt — anti-bias contract, the eight review dimensions,
-severity rules, and output format — lives in
-the `plan-reviewer` agent profile shipped in this repo's `agents/` directory (Claude Code installs
-it at `~/.claude/agents/plan-reviewer.md`). The orchestrator's per-call
-user prompt contains only the plan content and the relevant
-standards/common-mistakes:
+After writing the plan, use an independent reviewer when the runtime
+provides one. The `plan-reviewer` profile shipped here targets Claude
+Code; other runtimes can use their equivalent reviewer with the same
+rubric. If no independent reviewer is available, review the plan in the
+main agent and label that review as non-independent. Continue either way.
+Provide the reviewer with the plan and relevant standards/common-mistakes.
+When delegation is available, send the reviewer prompt below through
+the current runtime's interface.
 
-```
-Agent(subagent_type="plan-reviewer", prompt=<USER PROMPT>)
-```
-
-Where `<USER PROMPT>` is:
+Reviewer prompt:
 
 ```
 ## Plan content
@@ -155,7 +156,7 @@ extra Posture block is needed here.
 
 ### Step 6 — Apply review findings to the plan file
 
-When the review subagent returns:
+When review findings are available:
 
 - Apply every **MUST-FIX** directly to `.plans/<slug>/plan.md`.
 - Apply every **SHOULD-FIX** directly. If a SHOULD-FIX conflicts with a
@@ -201,7 +202,4 @@ does.
 - Apply MUST-FIX and SHOULD-FIX before showing the user. The user sees
   the improved plan, not the first draft.
 - If the plan reveals scope >1 PR, stop and suggest `/plan-large`.
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-plan-small-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-plan-small-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. The self-review subagent prompt includes this bullet verbatim; long standards files are narrowed via `rg` before being pasted into the prompt.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

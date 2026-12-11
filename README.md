@@ -94,9 +94,9 @@ The interactive flow also offers to install the **hawk statusline** (`statusline
 
 To remove what you installed, run `./uninstall.sh` from a checkout — interactive picker, with `--dry-run`, `--all`, `--prefix <p>`, and `--statusline` / `--no-statusline` flags. It matches installs by the frontmatter `name` field (falling back to the `description` for older installs), removes the `--portable` mirror and its manifest entry too, and leaves unrelated skills with colliding names alone.
 
-## The idea: blind, parallel, independent subagents
+## The idea: deterministic checks with optional independent review
 
-Most of the heavy skills here review with a **deterministic main path**: `rg` anti-pattern checks over the diff, run first and always, which own the findings. The `audit-*` subagents are optional **context gatherers** that work **in parallel**, with a deliberately **narrow brief**, and **no context on the overall goal**. They don't read the plan. They don't know what feature this is. They see only the code, the standards, and their specialist brief, and report raw observations back to the orchestrator.
+Most audit skills use a **deterministic main path**: check the diff against known risk patterns with the runtime's search capability, then inspect relevant code. If search is unavailable, inspect the scoped files manually and state the coverage limit. Optional `audit-*` reviewers gather context in parallel when the runtime supports delegation. Each receives a **narrow brief** without the overall goal and reports observations to the main agent.
 
 > A reviewer who knows the goal will rationalize the implementation toward the goal.
 > A reviewer who only has the diff and a specialist brief evaluates the code on its own merits.
@@ -108,20 +108,20 @@ Most of the heavy skills here review with a **deterministic main path**: `rg` an
                          │
                          ▼
                 ┌─────────────────┐
-                │  audit-triage   │  ← haiku, ~1-2s
+                │  audit-triage   │  ← optional classifier
                 │ (light/std/deep)│    classifies scope, picks domains
                 └────────┬────────┘
                          │
                          ▼
                 ┌──────────────────────────────┐
-                │  deterministic `rg` checks   │  ← main path, always runs,
+                │  deterministic signal checks │  ← main path, uses available
                 │  (logic/security/simp/arch)  │    owns the findings
                 └────────┬─────────────────────┘
                          │
         ┌────────┬───────┼───────┬────────┐   (optional context
         ▼        ▼       ▼       ▼        ▼    gatherers, parallel)
    ┌───────┐ ┌──────┐ ┌─────┐ ┌──────┐ ┌──────┐
-   │ logic │ │ sec  │ │simp │ │rsrch │ │ arch │  ← sonnet, fresh sessions,
+   │ logic │ │ sec  │ │simp │ │rsrch │ │ arch │  ← independent sessions,
    └───┬───┘ └──┬───┘ └──┬──┘ └──┬───┘ └──┬───┘    no plan, no goal
        │        │        │        │        │
        └────────┴────────┼────────┴────────┘
@@ -140,11 +140,11 @@ Each specialist is its own `audit-*` subagent file under
 | 1   | **`audit-logic`**      | off-by-one, null/NaN, empty inputs, concurrency, ordering, error paths, boundary values                                      |
 | 2   | **`audit-security`**   | input validation, authn/authz, injection, XSS, SSRF, prompt injection, trust boundaries                                      |
 | 3   | **`audit-simplification`** | long functions, deep nesting, dead code, duplication, names that don't match behavior                                    |
-| 4   | **`audit-research`**   | verifies third-party APIs against current docs via WebSearch + WebFetch — flags deprecated APIs and version-specific gotchas |
+| 4   | **`audit-research`**   | verifies third-party APIs against current sources when web research is available — flags deprecated APIs and version-specific gotchas |
 | 5   | **`audit-architecture`** | layer separation, file placement, import direction, type-safety, public API stability                                      |
 
-Plus **`audit-triage`** — a haiku-powered classifier that reads the
-diff and picks the domain subset for the job. Light tasks get 2
+Plus **`audit-triage`** — a small classifier that reads the diff and
+picks the domain subset for the job when an independent agent is available. Light tasks get 2
 domains; risky ones get all five. The triage decision is
 internal — you don't see it unless you ask.
 
@@ -168,19 +168,19 @@ agent for their self-review pass — same shape, plan-shaped brief.
 
 | Skill                                                              | Job                                                                                                                                              |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`implement-plan`](skills/implement-plan/SKILL.md)                 | Execute an approved plan, increment by increment. Runs independent increments in parallel.                                                       |
-| [`implement-plan-audited`](skills/implement-plan-audited/SKILL.md) | Same, but deterministic `rg` anti-pattern checks run at strategic checkpoints (after a few S, two M, or one L — annotated into the plan up front), with `audit-*` subagents gathering context. `audit-triage` right-sizes per checkpoint. `mode=auto` runs unattended for hours; falls back to manual on repeated failure. |
+| [`implement-plan`](skills/implement-plan/SKILL.md)                 | Execute an approved plan, increment by increment. Runs independent increments in parallel when the runtime supports delegation.                      |
+| [`implement-plan-audited`](skills/implement-plan-audited/SKILL.md) | Same, with risk-pattern checks at strategic checkpoints and optional independent reviewers. `audit-triage` right-sizes per checkpoint. `mode=auto` runs unattended for hours; falls back to manual on repeated failure. |
 
 ### Quality
 
 | Skill                                                        | Job                                                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`code-audit`](skills/code-audit/SKILL.md)                   | Deterministic `rg` anti-pattern checks (main path); optional `audit-*` subagents gather context. `mode=report` (default) or `cleanup`. `tier=auto\|light\|standard\|deep` to right-size or force the domain subset.                                        |
+| [`code-audit`](skills/code-audit/SKILL.md)                   | Deterministic risk-pattern checks with available search; optional `audit-*` reviewers gather context. `mode=report` (default) or `cleanup`. `tier=auto\|light\|standard\|deep` to right-size or force the domain subset.                                        |
 | [`code-audit-hardcore`](skills/code-audit-hardcore/SKILL.md) | Same scope as `code-audit`, expanded to tangibly-related code (setup, wiring, siblings). Always-improve posture: when there's a choice between leaving relevant code as-is and improving it, it improves. Big refactors route through `/plan-small` or `/plan-large`. |
-| [`fix-bug`](skills/fix-bug/SKILL.md)                         | Hypothesis-first root cause analysis. Always considers online research at the hypothesis stage; applies it when triggers match (third-party error, library used <3 times, version-specific behavior, "should work per docs"). |
+| [`fix-bug`](skills/fix-bug/SKILL.md)                         | Hypothesis-first root cause analysis. Uses available external research when evidence points to third-party or version-specific behavior. |
 | [`refactor`](skills/refactor/SKILL.md)                       | One-dimension refactors: readability, modularity, performance, type safety, dedup.                                                                                                                                            |
 | [`remove-code`](skills/remove-code/SKILL.md)                 | Trace-then-delete for features, dead code, dropped deps.                                                                                                                                                                      |
-| [`review-large-pr`](skills/review-large-pr/SKILL.md)         | Chunked review of 30+ file PRs (deterministic `rg` checks per chunk, optional gatherers).                                                                                                                                    |
+| [`review-large-pr`](skills/review-large-pr/SKILL.md)         | Chunked review of 30+ file PRs (risk-pattern checks per chunk, optional gatherers).                                                                                                                                    |
 
 ### Discovery & meta
 
@@ -252,7 +252,7 @@ What does **not** travel:
 | --- | --- | --- |
 | `agents/*.md` profiles (`tools:`, `model:`) | Claude Code only | A different artefact from `SKILL.md`; the Skills API rejects those fields |
 | `~/.claude/agents/<name>.md` references in skill bodies | Claude Code only | Other harnesses report the path as missing |
-| Tool names in prose (`Read`, `Grep`, `Bash`) | Claude Code names | Read them as “your file-read / search / shell tool” |
+| Tool names in examples (`Read`, `Grep`, `Bash`) | Claude Code names | Treat as capability examples and use the equivalent available in the current runtime |
 | `disable-model-invocation` | Claude Code, Cursor, VS Code, Pi | Not in the spec table, but widely implemented |
 | `metadata:` (`version` / `owner` / `last-reviewed`) | **Deliberately absent** | Not a spec field, and the claude.ai / Skills API packaging path rejects frontmatter it does not know. Staleness reads git history instead |
 
@@ -288,52 +288,17 @@ and workspace trust does not gate it. Read a skill before you install it — eve
 these. See [SECURITY.md](./SECURITY.md) for what this repo ships, what it does not promise, and the
 pre-install checklist.
 
-### Big-output discipline
+### Bounded output
 
-Heavy command output blows the agent's context window and stays
-expensive for every subsequent turn. Every skill in this repo follows
-the same recipe:
+Large outputs consume context and make relevant details harder to find. Prefer focused queries and
+bounded excerpts. When a command, API, or page returns too much data, use pagination, filtering, or
+output capture supported by the current runtime. Keep temporary captures only when useful, and use
+paths the runtime can access. Do not require Bash, `rg`, a tool named `Read`, fixed line-offset
+parameters, or a particular temporary directory. Never paste a full capture when a narrow excerpt
+answers the question.
 
-1. **Redirect** any command whose output may exceed ~200 lines —
-   project check command, full `git diff`, repo-wide search, long log,
-   `WebFetch` of a long page — to a predictable file:
-
-   ```bash
-   <command> > /tmp/hawk-<skill>-<step>.log 2>&1
-   ```
-
-   Use `${TMPDIR:-/tmp}` if `/tmp` is unavailable. Pick a stable
-   `<step>` (e.g. `check`, `diff`, `inc3`, `chunk2`) so the same path
-   is reused by the inspection call. **Do not** use `$$` — Claude
-   Code starts a new shell per Bash call, so `$$` differs between
-   calls.
-
-2. **Inspect** with `rg -n` (or `grep -nE` if `rg` is missing), capped:
-
-   ```bash
-   rg -n '<pattern>' /tmp/hawk-<skill>-<step>.log | head -50
-   ```
-
-3. **Read** the capture file with `offset`/`limit` only after `rg`
-   has identified line ranges, or to bound the slice (≤200 lines).
-   Never `Read` an unbounded /tmp capture.
-
-**In scope** (always redirect): typecheckers, test runners, linters,
-dialyzer, full `git diff`, `git diff <range>` with code, repo-wide
-`rg`/`grep`, `docker compose logs`, `WebFetch` payloads >~10KB
-(capture via `curl -sSL <url> -o /tmp/hawk-<skill>-fetch.html`).
-
-**Out of scope** (inline is fine): `git status`, `git log --oneline`,
-`git diff --name-only`, `git diff --stat`, `git rev-parse HEAD`,
-focused `Read` of a known file, narrow `rg` over a small subdir.
-
-**Subagents inherit the rule.** When a skill fans out to subagents,
-the orchestrator pastes narrowed slices (not raw captures) into the
-subagent prompt, and the prompt template includes this same Rules
-bullet so the subagent applies the recipe to its own commands.
-
-Files are prefixed `hawk-<skill>-` so a session can prune with
-`rm -f /tmp/hawk-*` when finished.
+This rule applies to search results, diffs, build and test logs, fetched pages, and delegated work.
+Subagents receive relevant excerpts and use the same bounded-output principle with their own tools.
 
 ## Layout
 
@@ -355,7 +320,7 @@ hawk-skills/
 ├── statusline/
 │   └── statusline.sh    # optional Claude Code statusline
 ├── agents/              # Claude Code subagent profiles (one .md per agent)
-│   ├── audit-triage.md  # haiku-powered tier classifier
+│   ├── audit-triage.md  # optional scope classifier
 │   ├── audit-logic.md   # specialist briefs — referenced by skills
 │   └── ...
 └── skills/
@@ -372,16 +337,14 @@ hawk-skills/
 ```
 
 The audit-style skills (`code-audit`, `code-audit-hardcore`,
-`implement-plan-audited`, `review-large-pr`) call the `audit-*`
-subagents directly — `Agent(subagent_type="audit-logic", …)` and
-similar. The plan skills (`plan-small`, `plan-large`) call
-`plan-reviewer` the same way. Each specialist's brief, anti-bias
-contract, tool-usage policy, and output schema live in the agent
-file once instead of being inlined across every skill — update the
-agent and every skill that uses it gets the new behavior on the
-next call. Install-time `--prefix` rewrites both the agent filenames
-and every concrete `subagent_type=` reference in installed skills,
-so namespaced installs stay wired.
+`implement-plan-audited`, `review-large-pr`) use the `audit-*` role
+briefs when delegation is available. The plan skills (`plan-small`,
+`plan-large`) use `plan-reviewer` in the same way. Claude Code installs
+these briefs as agents. Other runtimes can pass a brief through their
+own delegation interface or do the review in the main agent. Each
+brief defines its role, anti-bias rules, and output format once.
+Install-time `--prefix` still rewrites Claude agent filenames and
+references for namespaced installs.
 
 ## License
 

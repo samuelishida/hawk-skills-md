@@ -1,9 +1,13 @@
 ---
 name: fix-bug
-description: Fix a bug via hypothesis-first root cause analysis. Always considers online research at the hypothesis stage; uses WebSearch/WebFetch when heuristics indicate the root cause is likely outside the codebase (third-party library, framework quirk, version-specific behavior). Use when the user reports a symptom and needs the cause found and fixed.
+description: Fix a bug through hypothesis-first root cause analysis. Use available research capabilities when evidence points to third-party or version-specific behavior. Use when the user reports a symptom and needs the cause found and fixed.
 ---
 
 # Fix a Bug
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 ## Process
 
@@ -15,19 +19,16 @@ Ensure you have:
 - Logs, stack traces, or error messages — verbatim.
 - Reproduction steps if available.
 
-### Step 2 — Generate hypotheses BEFORE looking at code
+### Step 2 — Form initial hypotheses
 
-- 5 ranked hypotheses for the root cause.
-- For each: what would cause this symptom, likelihood
-  (high/medium/low), and what evidence would confirm or disconfirm.
-- Do NOT read code yet — reason from the symptom first. Reading code
-  before forming hypotheses anchors you on the wrong cause.
+List plausible causes from the symptom and note evidence that would
+confirm or disconfirm each. Keep the list proportional to the problem.
+Then inspect code and update the hypotheses; do not delay investigation
+until the list feels complete.
 
-### Step 3 — Online research (always considered, applied when triggered)
+### Step 3 — Check whether external evidence is needed
 
-At the hypothesis stage, **always pause and ask whether online
-research applies to this bug**. Apply it when **any** of these
-heuristics matches:
+Use available online research when evidence points outside the repository. Do not pause to ask whether research applies. Consider it when any of these heuristics matches:
 
 - The error originates inside `node_modules/`, `vendor/`,
   `deps/`, a stdlib path, or any third-party package.
@@ -44,13 +45,11 @@ heuristics matches:
 - The user is on a recent version of a fast-moving library; check the
   changelog for breaking changes.
 
-When triggered, use:
+When research is available and triggered:
 
-- `WebSearch` to find similar issues, GitHub issues, Stack Overflow
-  posts, and "library + error message" results. Read 2–3 of the most
-  relevant results.
-- `WebFetch` to pull the actual doc page, GitHub issue, or changelog
-  entry. Don't trust summaries; read the source.
+- Find relevant upstream issues, discussions, documentation, or
+  changelog entries. Prefer primary sources and inspect the source
+  page when possible.
 
 Fold findings back into the hypothesis list:
 - If research confirms a hypothesis → upgrade its rank, note the
@@ -59,37 +58,34 @@ Fold findings back into the hypothesis list:
   → add it to the list with the source.
 - If research disconfirms a hypothesis → demote or remove it.
 
-If none of the heuristics match, skip online research and go straight
-to Step 4. The skill **always considers** research; it does not
-always perform it.
+If no heuristic matches, continue to Step 4. If research is needed but
+unavailable, state what remains unverified and continue with evidence
+from the repository.
 
 ### Step 4 — Investigate top hypothesis
 
 - Read the relevant code.
 - Does the evidence support or contradict the hypothesis?
 - If contradicted, move to the next hypothesis.
-- If still ambiguous, add a targeted log/print or run a focused test
-  before continuing.
+- If still ambiguous, collect focused evidence before continuing.
+  Add a targeted log or run an authorized focused check when useful.
 
-For large search spaces, dispatch an `Explore` subagent to keep main
-context focused on the fix.
+For large search spaces, delegate investigation when the runtime
+supports it and independence helps. Otherwise, inspect the relevant
+areas in the main agent.
 
 ### Step 5 — Implement the minimal fix
 
-- Write a test that reproduces the bug (must fail before the fix).
+- Add a focused regression test when appropriate and authorized.
 - Implement the minimal fix — no refactoring, no cleanup, no
   unrelated improvements.
-- Verify the test passes.
-- **Check for the same bug pattern elsewhere** — bugs travel in
-  packs. Grep for the fingerprint across the repo into a capture:
-  `rg -n '<fingerprint>' . > /tmp/hawk-fix-bug-pattern.log 2>&1`,
-  then narrow with a second `rg` over the file.
-- Run the project's check command, capturing output:
-  `<check-cmd> > /tmp/hawk-fix-bug-check.log 2>&1`, then
-  `rg -n 'error|warning|fail|FAIL' /tmp/hawk-fix-bug-check.log | head -50`.
-- For long `WebFetch` payloads in Step 3, capture via
-  `curl -sSL <url> -o /tmp/hawk-fix-bug-fetch-<n>.html` and `rg`
-  for the symptom keywords before reading.
+- Run focused verification when requested or required by project
+  guidance. Do not claim success without evidence.
+- **Check for the same bug pattern elsewhere** — bugs travel in packs.
+  Search for the fingerprint across the repository and inspect focused
+  matches.
+- Capture or filter large output with capabilities available in the
+  runtime. Use bounded excerpts for long research pages.
 
 ### Step 6 — Update common-mistakes if applicable
 
@@ -104,9 +100,8 @@ brief in the common-mistake entry. Future you will not remember.
 
 - NEVER skip the hypothesis step — it prevents anchoring on the
   wrong cause.
-- ALWAYS consider online research at Step 3. Apply when the
-  heuristics match. Skipping research on a third-party-library bug
-  is a recipe for hours of wrong-direction work.
+- Consider external evidence when the heuristics match. If research
+  tools are unavailable, identify the unknown and continue safely.
 - The fix is minimal — no refactoring, no cleanup, no unrelated
   improvements.
 - Bugs travel in packs — check for the same pattern elsewhere.
@@ -115,7 +110,4 @@ brief in the common-mistake entry. Future you will not remember.
   Surface the design concern even if you ship the one-liner.
 - After fixing, check `.agents/common-mistakes/` — if this bug
   pattern is new, add it (with research links if used).
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-fix-bug-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-fix-bug-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

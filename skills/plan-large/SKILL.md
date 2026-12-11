@@ -1,9 +1,13 @@
 ---
 name: plan-large
-description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan to a per-task directory under `.plans/` (for example `.plans/feature-slug/plan.md`, with optional sibling files), runs the same code-search-first question gate as plan-small, then runs deterministic structural checks over the plan (main path) with the plan-reviewer subagent gathering extra context, and improves the plan before presenting it. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
+description: Plan a large feature spanning multiple PRs or requiring architectural decisions. Writes a technical, increment-by-increment plan under `.plans/`, checks code before asking questions, validates plan structure, and reviews it before presenting. Use when the user describes multi-day work, cross-system changes, or sequencing dependencies.
 ---
 
 # Plan a Large Feature
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 A large plan is a DAG of increments, each of which is the size of a
 `plan-small` plan. The output of this skill is a `.plans/<slug>/`
@@ -37,10 +41,11 @@ Ask the user (or extract from the description) for:
 - Known constraints (tech stack, timeline, team, deploy story).
 - Open questions they already know about.
 
-For initial codebase investigation, dispatch up to 3 `Explore`
-subagents in parallel (one for existing patterns, one for related
-components, one for testing patterns) to keep planning context
-clean. Each Explore brief includes the canonical Big-output discipline Rules bullet verbatim, and instructs the subagent to capture repo-wide searches to `/tmp/hawk-plan-large-explore-<n>.log` and return narrowed findings, not raw captures.
+For initial codebase investigation, delegate up to three independent
+questions when the runtime supports agents and parallel work helps:
+existing patterns, related components, and verification patterns.
+Otherwise, investigate them in the main agent. Keep each brief narrow
+and return findings rather than raw output.
 
 ### Step 2 — Load context
 
@@ -60,7 +65,7 @@ Identical mechanism to `plan-small` Step 3:
 2. **Search the code first** for each. If the answer is in the code,
    record it as `Answered from code: … — see <file:line>` and don't
    ask.
-3. In **one** `AskUserQuestion` call, surface:
+3. Use the runtime's question mechanism once, when available, to surface:
    - The remaining questions.
    - The **core architectural assumptions and decisions** the skill
      is planning to take. Examples relevant at this scale:
@@ -185,25 +190,20 @@ manually walk through the user flow at /widgets and confirm…").
 
 ### Step 7 — Deterministic review (main path)
 
-Run the structural `rg` checks over `plan.md` first, for every check
-in *Deterministic plan checks* below, and promote each match to
-MUST-FIX / SHOULD-FIX / CONSIDER. This always runs and owns the
-findings — the plan review is complete even if no subagent runs or
-returns anything.
+Check the structural requirements below with available search and
+inspection capabilities. If search is unavailable, inspect the plan
+manually. Promote each issue to MUST-FIX, SHOULD-FIX, or CONSIDER.
 
-### Step 8 — Context gathering (optional subagent)
+### Step 8 — Optional independent review
 
-Call `plan-reviewer` as a **context gatherer**. Its system prompt —
-anti-bias contract, the eight review dimensions, severity rules, and
-output format — lives in the `plan-reviewer` agent profile shipped in this repo's `agents/`
-directory (Claude Code installs it at `~/.claude/agents/plan-reviewer.md`). The
-orchestrator sends only the per-call context:
+Use the `plan-reviewer` brief through the runtime's delegation
+interface when available. Otherwise, review the plan in the main agent
+and state that the review was not independent.
 
-```
-Agent(subagent_type="plan-reviewer", prompt=<USER PROMPT>)
-```
+Reviewer context includes the plan, relevant standards and common
+mistakes when those files exist.
 
-Where `<USER PROMPT>` is:
+Reviewer prompt:
 
 ```
 ## Plan content
@@ -270,7 +270,7 @@ when the user is ready.
 
 ## Deterministic plan checks (main path)
 
-Run each check with `rg`/`grep` over `plan.md` and promote every match
+Check each rule against `plan.md` with available search or file-inspection tools and promote every issue
 to a finding: unambiguous structural break → **MUST-FIX**; needs
 judgment → **SHOULD-FIX**; nice-to-have → **CONSIDER**. Feed through
 the normal merge/apply pipeline.
@@ -308,7 +308,4 @@ the normal merge/apply pipeline.
   edit pass.
 - Resist building everything at once. Increments are reviewable
   units; if an increment grows past one PR, split it.
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-plan-large-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-plan-large-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. Explore subagent briefs and the gatherer subagent prompt include this bullet verbatim, and long standards files are narrowed via `rg` before being pasted in.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

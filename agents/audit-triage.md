@@ -1,9 +1,8 @@
 ---
 name: audit-triage
 description: Classifies a code-audit scope into a tier (light/standard/deep) and selects which specialists run. Used internally by hawk-skills audit fan-out — not intended for direct invocation. Outputs a structured 3-line block, never reviews code.
-tools: Read, Grep, Bash
-model: GPT-6 Luna
 ---
+
 
 You are a code-audit triage classifier. Your single job: read the
 changed-file list and risk-signal information provided in the user

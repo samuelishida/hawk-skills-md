@@ -1,15 +1,21 @@
 ---
 name: implement-plan-audited
-description: Execute a plan increment-by-increment with deterministic `rg` anti-pattern checks as the main audit path at strategic checkpoints, and audit-* subagents gathering extra context. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits. Use when an approved plan should be executed increment-by-increment with deterministic checks at each checkpoint, including unattended (`mode=auto`) runs.
+description: Execute a plan increment by increment with risk-pattern checks using available search at strategic checkpoints and optional audit-* reviewers. Before execution, the orchestrator annotates the plan with audit checkpoints based on increment sizes (e.g. after a single L, after two M, after a few S). Two modes — `manual` stops between increments for user review, `auto` applies audit fixes and proceeds without interruption (designed for hours of unattended execution). Audit subagents are blind to the plan and the goal, so they evaluate code on its own merits. Use when an approved plan should be executed increment-by-increment with deterministic checks at each checkpoint, including unattended (`mode=auto`) runs.
 ---
 
 # Implement Plan (Audited)
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 Same execution shape as `implement-plan`, plus strategic **audit
-checkpoints**: at annotated increments (not after every one), the
-deterministic `rg` anti-pattern checks run against the cumulative diff
-since the previous checkpoint (the main path), with `audit-*`
-subagents gathering extra context. The orchestrator classifies the
+checkpoints**: at annotated increments (not after every one), check the
+cumulative diff since the previous checkpoint against known risk
+patterns with available search and inspection capabilities. If search
+is unavailable, inspect changed code manually and report that limit.
+Optional `audit-*` reviewers gather extra context when delegation is
+available. The orchestrator classifies the
 findings and auto-applies fixes (auto mode) or surfaces them for
 review (manual mode). The domain subset is decided per checkpoint by
 `audit-triage`.
@@ -65,7 +71,8 @@ orchestrator will need it for verification gates. Also capture the
 current git ref (`git rev-parse HEAD`) — the first checkpoint's audit
 diff is computed against it.
 
-All check-command runs in this skill follow the **Big-output discipline**: redirect to `/tmp/hawk-implement-plan-audited-<step>.log` and inspect with `rg -n 'error|warning|fail|FAIL' /tmp/hawk-implement-plan-audited-<step>.log | head -50`. `<step>` is e.g. `inc3-check`, `ckpt2-check`, `final-check`.
+Use output capture, filtering, or paging supported by the current
+runtime when a check produces large output. Keep excerpts focused.
 
 ### Step 1.5 — Annotate audit checkpoints into the plan
 
@@ -162,35 +169,17 @@ prod") are marked `blocked-on-user` and skipped, regardless of mode.
 
 ### Step 3 — Run the checkpoint audit
 
-At a checkpoint, capture the **cumulative diff** since the previous
+At a checkpoint, inspect the **cumulative diff** since the previous
 checkpoint ref (or the pre-execution ref for the first checkpoint).
-**Per-file enumeration first, then per-file capture** — never the
-raw concatenated cumulative diff:
+Keep context focused by reviewing files one at a time when the change
+is large.
 
-```bash
-git diff --name-only <prev_checkpoint_ref>..HEAD > /tmp/hawk-implement-plan-audited-files-<ckpt>.log
-# for each file in that list:
-git diff <prev_checkpoint_ref>..HEAD -- <path> > /tmp/hawk-implement-plan-audited-diff-<ckpt>-<file-slug>.patch 2>&1
-```
+Reviewer prompts receive focused per-file excerpts, never the full cumulative diff.
 
-Gatherer user prompts receive narrowed `rg -n` slices from the
-per-file captures, never the full cumulative diff.
-
-**Per-checkpoint triage** (when `tier=auto`, the default). Before
-reviewing, call:
-
-```
-Agent(subagent_type="audit-triage", prompt=<scope, signals>)
-```
-
-Input: the checkpoint's file list, scope stats (lines +/-, layers
-spanned, increments covered), and the narrowed risk-signal greps.
-The agent returns a tier and domain subset **for this checkpoint
-only** — different checkpoints in the same run can legitimately land
-on different tiers. Triage decision is internal; record it in the
-per-checkpoint audit note (e.g. `audit: 3 small fixes applied, 0
-plan-overrides, covered Inc 5–7`) but do not surface it to the user
-unless asked.
+**Per-checkpoint triage** (when `tier=auto`, the default). Use the
+`audit-triage` brief through the runtime's delegation interface when
+available. Otherwise, choose `standard` and inspect all four standard
+domains.
 
 When `tier` is forced (`light|standard|deep`), skip the triage call
 and use the static mapping in `code-audit/SKILL.md`.
@@ -200,51 +189,36 @@ empty subset, or no response): fall back to `tier=standard` for this
 checkpoint and continue. Auto mode does **not** stop on a malformed
 triage — bias is up.
 
-**Fan out the context gatherers in parallel** — one message, one Agent
-call per role in the triaged subset. Use the concrete agent names so
-install-time prefix rewriting stays consistent:
+**Gatherer review.** Send matching `audit-*` role briefs to
+independent reviewers when delegation is available. Otherwise, apply
+the relevant briefs in the main agent and mark the review as
+non-independent.
 
-```
-Agent(subagent_type="audit-logic",         prompt=<USER PROMPT>)
-Agent(subagent_type="audit-security",      prompt=<USER PROMPT>)
-Agent(subagent_type="audit-simplification",prompt=<USER PROMPT>)
-Agent(subagent_type="audit-research",      prompt=<USER PROMPT>)
-Agent(subagent_type="audit-architecture",  prompt=<USER PROMPT>)
-```
+`code-audit` is a workflow, not an independent reviewer. Do not assign
+it as a reviewer role.
 
-Skip any role not in the triage subset.
+**Deterministic review is the main path.** Check the checkpoint diff
+against each in-scope risk pattern with available search and inspection
+capabilities. If search is unavailable, inspect changed code manually
+and report that limit. Optional reviewers gather context; the main
+agent classifies findings. See `code-audit/SKILL.md` for the signal
+table. Reviewer failure does not stop the checkpoint audit.
 
-**Do NOT call `Agent(subagent_type="code-audit", …)`.** `code-audit`
-is a *skill*, not a subagent — it has no entry in the installed agent profile directory
-and the Agent tool will reject it. The audit-* subagents are the
-only callable gatherers; this skill is calling them directly here
-in place of invoking `/code-audit`.
-
-**Deterministic review is the main path.** Run the `rg` anti-pattern
-signal checks over the checkpoint diff first, for every domain, and
-promote each match to FIX/NOTE/QUESTION — this owns the findings. The
-`audit-*` subagents then gather extra context and report raw
-observations back to you; you do the classification and the reply. A
-gatherer that returns empty or unparseable is harmless — skip it and
-proceed; the deterministic review already produced the findings. See
-`code-audit/SKILL.md` → "Deterministic review" for the per-domain
-signal table. A checkpoint audit never dies because a model call
-failed.
-
-The agent body owns the role,
-anti-bias contract, verification rule, and output schema. The
-orchestrator's per-call user prompt contains only:
+When separate reviewer profiles are available, they own the role,
+anti-bias contract, verification rule, and output schema. Otherwise,
+include the role brief and focused context in the delegated or internal
+review prompt:
 
 ```
 ## Files / diff in scope
 
-{{narrowed `rg -n` slices from the per-file captures}}
+{{focused excerpts from each changed file}}
 
-## Standards (pasted inline, do not fetch)
+## Relevant standards, when available
 
 {{full content of every relevant `.agents/standards/` file}}
 
-## Common mistakes (pasted inline, do not fetch)
+## Relevant common mistakes, when available
 
 {{full content of every relevant `.agents/common-mistakes/` file}}
 
@@ -353,9 +327,10 @@ revert.
 
 - Audits run **only at annotated checkpoints**, not after every
   increment. Step 1.5 computes the cadence; the loop honors it.
-- Gatherers run **in parallel** as fresh subagents. The subset per
-  checkpoint is decided by triage (or by an explicit `tier=`); a
-  single-pass non-parallel audit is never allowed.
+- Use independent reviewers in parallel when the runtime supports
+  delegation and parallel calls. Otherwise, review sequentially in the
+  main agent and report that it was not independent. Triage or explicit
+  `tier=` selects domains per checkpoint.
 - Triage runs once per checkpoint, not once per skill invocation —
   different checkpoints in the same run can legitimately land on
   different tiers.
@@ -375,7 +350,4 @@ revert.
 - Honor user-level conventions: one-line commits, no
   Co-Authored-By, no `--no-verify`, no silent lint dismissal. These
   apply to both modes.
-- **Big-output discipline.** Heavy command output (project check, full `git diff`, repo-wide search, long log, large fetch) goes to `/tmp/hawk-implement-plan-audited-<step>.log`, then `rg -n '<pattern>' /tmp/hawk-implement-plan-audited-<step>.log | head -50` extracts what you need. `Read` the file only with `offset`/`limit`. See README → Big-output discipline. In auto mode, never paste a raw /tmp capture into the conversation — only narrowed slices.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

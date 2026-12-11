@@ -1,9 +1,13 @@
 ---
 name: code-audit-hardcore
-description: Aggressive cleanup audit scoped to the user's specified changes. Same deterministic-first review as code-audit (audit-* subagents gather context), plus a maximum-improvement posture — any code tangibly relevant to the changes (setup, wiring, sibling files, dependencies) that can be made cleaner WILL be made cleaner. Always improve over preserve. Refactors too large for an inline patch get routed through /plan-small or /plan-large. Use when the user wants their current changes — and the code tangibly related to them — aggressively cleaned up, not merely reviewed.
+description: Aggressive cleanup audit for user-specified changes. Uses code-audit risk-pattern checks and optional independent reviewers, then improves related code within the approved scope. Use when the user wants changes and related code cleaned up, not only reviewed.
 ---
 
 # Code Audit (Hardcore)
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 Run `code-audit`'s entire process (read `code-audit/SKILL.md`), with
 the deltas below. Don't restate the shared shape — the orchestrator
@@ -79,21 +83,17 @@ proper error paths, modern API usage.
 
 ## Gatherer user prompt — Posture: hardcore
 
-When gathering context, call the `audit-*` subagents directly — the
-same concrete `Agent(subagent_type="audit-logic", …)` etc. listed in
-`code-audit/SKILL.md`. **Do NOT call `Agent(subagent_type="code-audit", …)`** —
-`code-audit` is a skill, not a subagent.
+When delegation is available, use the `audit-*` role briefs listed in
+`code-audit/SKILL.md` as independent context gatherers. Otherwise,
+apply the relevant briefs in the main agent and mark the review as
+non-independent. Do not delegate `code-audit` itself as a reviewer.
 
-**Deterministic review is the main path.** Run the `rg` anti-pattern
-signal checks over the diff capture first, for every domain, and
-promote each match to FIX/NOTE/QUESTION — this owns the findings. The
-`audit-*` subagents then gather extra context and report raw
-observations back to you; you do the classification and the reply. A
-gatherer that returns empty or unparseable is harmless — skip it and
-proceed; the deterministic review already produced the findings. See
-`code-audit/SKILL.md` → "Deterministic review" for the per-domain
-signal table. The audit completes either way; a model-call failure
-never kills it.
+**Deterministic review is the main path.** Check the diff against each
+in-scope risk pattern with available search and inspection tools. If
+search is unavailable, inspect changed code manually and report that
+limit. Optional reviewers gather context; the main agent classifies
+findings. See `code-audit/SKILL.md` for the per-domain signal table.
+Reviewer failure does not stop the audit.
 
 Append this block to the
 standard `code-audit` user prompt:
@@ -152,14 +152,10 @@ handle questions, file output, self-review. Hardcore stops at "plan
 written" and surfaces the plan paths. Public API changes are always
 big — route through a plan even if the patch itself is small.
 
-Run the project check command after each batch of small fixes:
-
-```
-<check-cmd> > /tmp/hawk-code-audit-hardcore-check-<batch>.log 2>&1
-rg -n 'error|warning|fail|FAIL' /tmp/hawk-code-audit-hardcore-check-<batch>.log | head -50
-```
-
-If it fails, fix or revert before moving on (max 3 attempts).
+Run the project check command after each batch when authorized and
+available. Capture or filter large output with runtime capabilities.
+If a check is blocked, report the unverified result and continue any
+independent work.
 
 ## Output template
 
@@ -200,14 +196,9 @@ If it fails, fix or revert before moving on (max 3 attempts).
   improvement.
 - Big fixes go through plan skills. Hardcore does not implement
   them inline.
-- Gatherers run as `audit-*` subagents with their built-in
-  anti-bias contract. The hardcore posture is added per-call in the
-  user prompt; do not duplicate it inside the agent's system prompt.
-- The check command must pass after every batch of small fixes.
-- **Big-output discipline.** Heavy command output goes to
-  `/tmp/hawk-code-audit-hardcore-<step>.log`, narrow with
-  `rg -n '<pattern>' /tmp/hawk-code-audit-hardcore-<step>.log | head -50`.
-  See `code-audit/SKILL.md` and the README for the full recipe.
-
-
-
+- Use `audit-*` role briefs through delegation when supported. The
+  hardcore posture is added to each brief. Without delegation, apply
+  the briefs in the main agent and mark the review as non-independent.
+- Verify each batch when the check is authorized and available. Report
+  any unverified result.
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

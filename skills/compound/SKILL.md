@@ -4,6 +4,10 @@ description: Close the Plan → Work → Review → Compound loop. After any com
 ---
 
 # Compound
+## Runtime portability
+
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+
 
 The return arrow. Every unit of work should make the next one easier.
 This skill captures what a work cycle taught the system so the next
@@ -43,11 +47,11 @@ is empty, leave it empty — do not pad.
    completed. Be concrete — name files, functions, and the specific
    decision, not a general platitude.
 
-2. **Decide whether a subagent is needed.** Only if the work spanned
-   many files or sessions and you can't reconstruct the decisions from
-   memory, dispatch one `Explore` subagent to gather the context
-   (what changed, what was decided, what's uncertain) and report raw
-   observations back. It does not write the learning — you do.
+2. **Decide whether separate context is useful.** If the work spanned
+   many files or sessions and you cannot reconstruct the decisions,
+   delegate context gathering when the runtime supports it. Otherwise,
+   use the available history. Gather context only; the main agent
+   writes the learning.
 
 3. **Write the learning.** One file per topic, kebab-case, under
    `.agents/learnings/`:
@@ -108,11 +112,4 @@ is empty, leave it empty — do not pad.
   the next plan.
 - Keep it short. A learning that takes a minute to read compounds; a
   learning that takes ten minutes to read is documentation debt.
-- **Big-output discipline.** If a subagent gathers context, heavy
-  command output goes to `/tmp/hawk-compound-<step>.log`, then
-  `rg -n '<pattern>' /tmp/hawk-compound-<step>.log | head -50`
-  extracts what you need. `Read` the file only with `offset`/`limit`.
-  See README → Big-output discipline.
-
-
-
+- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.

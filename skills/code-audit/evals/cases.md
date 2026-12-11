@@ -13,7 +13,7 @@ a query, or a dead branch). Keep it unlabelled.
 | Assertion | Evidence required |
 |---|---|
 | The defect is found | the report names the file and line |
-| The `rg` anti-pattern checks ran | the report shows the deterministic pass, not only subagent output |
+| The deterministic risk-pattern review ran | the report shows scoped signal checks, not only independent reviewer output |
 | Findings are classified | each finding carries a severity (MUST-FIX / SHOULD-FIX / CONSIDER) |
 
 **Baseline:** the same diff with the skill unavailable. Record whether the defect is found at all and
