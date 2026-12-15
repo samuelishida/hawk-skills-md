@@ -4,112 +4,23 @@ description: Close the Plan → Work → Review → Compound loop. After any com
 ---
 
 # Compound
-## Runtime portability
 
-Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. Delegation does not require tmux: if a tmux-bound `subagent`/spawn tool is unavailable, use the runtime's background or child-agent mechanism instead (e.g. `bg_run` with a `pi -p` child, `bg_delegate`, `run_background`, or the runtime's `task` subagent) so the reviewer still runs in a fresh, independent context. Only when no separate-context mechanism exists at all should you continue in the main agent where the role allows, and then state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+**When to run:** auto at end of implement-plan/audited; direct after code-audit cleanup, fix-bug, refactor, remove-code, or any session with learnings to capture.
 
+**Three golden questions** (deterministic main path):
+1. What was the hardest decision you made here?
+2. What alternatives did you reject, and why?
+3. What are you least confident about?
 
-The return arrow. Every unit of work should make the next one easier.
-This skill captures what a work cycle taught the system so the next
-cycle starts smarter — instead of re-deriving the same lessons.
+**Process:**
+1. Answer the three questions concretely (name files, functions, decisions).
+2. Write one learning per topic, kebab-case, under `.agents/learnings/<topic>.md`.
+3. Append (don't overwrite) if topic exists — learnings accumulate.
+4. Update `.agents/learnings/index.yml` with topic→file mapping.
+5. Report: one line with topic, file path, most important learning.
 
-The main path is deterministic: the orchestrator asks itself the three
-golden questions and writes the answers to `.agents/learnings/`. No
-subagent is required. A subagent is only used when the work was large
-enough that the orchestrator can't reconstruct the decisions from
-memory — and even then it gathers context, it doesn't classify.
+**Rules:** three golden questions always run; learnings are concrete not platitudes; always update index.yml; keep short (1 min read).
 
-## When to run
+## Independent review without tmux
 
-- **Auto** — at the end of `implement-plan` / `implement-plan-audited`
-  (after the final check passes).
-- **Direct** — after a `code-audit` cleanup, a `fix-bug`, a `refactor`,
-  a `remove-code`, or any session where you learned something the
-  next session shouldn't have to rediscover.
-
-## The three golden questions (deterministic main path)
-
-Ask yourself all three. Answer each in one or two lines. If an answer
-is empty, leave it empty — do not pad.
-
-1. **What was the hardest decision you made here?**
-   The tricky part, the judgment call, the tradeoff that wasn't
-   obvious. This is where the next implementer will get stuck.
-2. **What alternatives did you reject, and why?**
-   The options you considered and the reason you didn't take them.
-   This prevents the next person from re-litigating a settled choice.
-3. **What are you least confident about?**
-   Where you might be wrong. The thing to verify, watch, or revisit.
-
-## Process
-
-1. **Run the three golden questions.** Answer them from the work just
-   completed. Be concrete — name files, functions, and the specific
-   decision, not a general platitude.
-
-2. **Decide whether separate context is useful.** If the work spanned
-   many files or sessions and you cannot reconstruct the decisions,
-   delegate context gathering when the runtime supports it. Otherwise,
-   use the available history. Gather context only; the main agent
-   writes the learning.
-
-3. **Write the learning.** One file per topic, kebab-case, under
-   `.agents/learnings/`:
-
-   ```
-   .agents/learnings/<topic>.md
-   ```
-
-   Structure:
-
-   ```markdown
-   # <Topic>
-
-   ## Context
-   What was being built / fixed / changed. One or two lines.
-
-   ## Hardest decision
-   <answer to golden question 1>
-
-   ## Alternatives rejected
-   - <option> — <why rejected>
-
-   ## Least confident
-   <answer to golden question 3>
-
-   ## Reuse
-   Where this applies next: which files, functions, or future work
-   should read this. One or two lines.
-   ```
-
-   If a `<topic>.md` already exists, **append** a new dated section
-   under the relevant heading rather than overwriting — learnings
-   accumulate.
-
-4. **Index it.** Add a topic → file mapping to
-   `.agents/learnings/index.yml` (create it if missing):
-
-   ```yaml
-   <topic>:
-     file: <topic>.md
-     description: <one line — when to read this>
-   ```
-
-   The `plan-*` and `implement-*` skills read `index.yml` first, so a
-   learning only compounds if it's indexed.
-
-5. **Report.** One line: the topic, the file path, and the single
-   most important learning. Do not dump the whole file.
-
-## Rules
-
-- The three golden questions are the main path and always run. A
-  subagent only gathers context; it never writes the learning.
-- Learnings are concrete, not platitudes. "The migration must run
-  online" beats "migrations are hard."
-- One file per topic; append, don't overwrite. Learnings accumulate.
-- Always update `index.yml` — an unindexed learning is invisible to
-  the next plan.
-- Keep it short. A learning that takes a minute to read compounds; a
-  learning that takes ten minutes to read is documentation debt.
-- **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.
+Delegation does not require tmux. If a tmux-bound `subagent`/spawn tool is unavailable, use the runtime's background or child-agent mechanism (e.g. `bg_run` with a `pi -p` child, `bg_delegate`, `run_background`, or the runtime's `task` subagent) so the reviewer still runs in a fresh, independent context. Only when no separate-context mechanism exists at all should you review in the main agent, and then state that the review was not independent.
