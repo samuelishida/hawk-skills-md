@@ -46,7 +46,7 @@ Use this workflow to orient coding work, choose useful specialist guidance, and 
 - Project instructions apply only within their scope. Read relevant files such as `AGENTS.md`, `CLAUDE.md`, or `.agents/` guidance when present; do not require any one layout.
 - Treat `.plans/` as optional project context. Resume a relevant in-scope plan; do not let an unrelated or stale plan override the current request.
 - Ask for clarification only when available context cannot resolve a material choice. For a safe, reversible detail, make a reasonable assumption and proceed.
-- Delegate independent work only when the runtime supports delegation and it helps. Otherwise, work sequentially and complete the same outcome.
+- Delegate independent work when the runtime supports delegation and it helps. A tmux-bound `subagent` is not the only way to delegate: use the runtime's background or child-agent mechanism (for example `bg_run` with a `pi -p` child, `bg_delegate`, or `run_background`) so reviews and audits still run in a separate, independent context. Otherwise, work sequentially and complete the same outcome.
 - For large outputs, prefer focused queries and bounded excerpts. Use capture, paging, or filtering available in the runtime when useful. Do not require shell redirection, a named search tool, a fixed path, or a particular file-reading API.
 - Preserve real platform permissions and safety boundaries. This skill guides tool selection; it does not grant access or authorize external actions.
 

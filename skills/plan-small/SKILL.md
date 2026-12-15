@@ -6,7 +6,7 @@ description: Plan a small, single-PR change. Writes a technical plan under `.pla
 # Plan a Small Feature
 ## Runtime portability
 
-Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. Delegation does not require tmux: if a tmux-bound `subagent`/spawn tool is unavailable, use the runtime's background or child-agent mechanism instead (e.g. `bg_run` with a `pi -p` child, `bg_delegate`, `run_background`, or the runtime's `task` subagent) so the reviewer still runs in a fresh, independent context. Only when no separate-context mechanism exists at all should you continue in the main agent where the role allows, and then state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
 
 
 Small does not mean shallow. The output of this skill is a technical plan
@@ -129,8 +129,12 @@ S | M | L
 After writing the plan, use an independent reviewer when the runtime
 provides one. The `plan-reviewer` profile shipped here targets Claude
 Code; other runtimes can use their equivalent reviewer with the same
-rubric. If no independent reviewer is available, review the plan in the
-main agent and label that review as non-independent. Continue either way.
+rubric. If no independent reviewer is available, first try the runtime's
+background or child-agent delegation (for example `bg_run` with a
+`pi -p` child, `bg_delegate`, or `run_background`) instead of assuming
+delegation requires tmux. Only if no separate-context mechanism exists,
+review the plan in the main agent and label that review as
+non-independent. Continue either way.
 Provide the reviewer with the plan and relevant standards/common-mistakes.
 When delegation is available, send the reviewer prompt below through
 the current runtime's interface.

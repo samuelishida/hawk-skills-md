@@ -6,7 +6,7 @@ description: Aggressive cleanup audit for user-specified changes. Uses code-audi
 # Code Audit (Hardcore)
 ## Runtime portability
 
-Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. If delegation is unavailable, continue in the main agent where the role allows and state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
+Tool calls, shell syntax, and paths in this skill are examples for runtimes that provide them. Use the current session's available file, search, shell, web, and delegation capabilities. Do not call a named tool that is absent from the active tool list. When a call fails, do not repeat it unchanged; respect the denial's stated scope and use another permitted interface only when that does not evade an action restriction. Delegation does not require tmux: if a tmux-bound `subagent`/spawn tool is unavailable, use the runtime's background or child-agent mechanism instead (e.g. `bg_run` with a `pi -p` child, `bg_delegate`, `run_background`, or the runtime's `task` subagent) so the reviewer still runs in a fresh, independent context. Only when no separate-context mechanism exists at all should you continue in the main agent where the role allows, and then state any loss of independent review. Use available filtering or paging for large results; no fixed tool or path is required.
 
 
 Run `code-audit`'s entire process (read `code-audit/SKILL.md`), with
@@ -84,9 +84,13 @@ proper error paths, modern API usage.
 ## Gatherer user prompt — Posture: hardcore
 
 When delegation is available, use the `audit-*` role briefs listed in
-`code-audit/SKILL.md` as independent context gatherers. Otherwise,
-apply the relevant briefs in the main agent and mark the review as
-non-independent. Do not delegate `code-audit` itself as a reviewer.
+`code-audit/SKILL.md` as independent context gatherers. If the
+delegation tool requires tmux and is unavailable, use the runtime's
+background or child-agent mechanism (for example `bg_run` with a
+`pi -p` child, `bg_delegate`, or `run_background`). Only if no
+separate-context mechanism exists, apply the relevant briefs in the
+main agent and mark the review as non-independent. Do not delegate
+`code-audit` itself as a reviewer.
 
 **Deterministic review is the main path.** Check the diff against each
 in-scope risk pattern with available search and inspection tools. If
@@ -197,8 +201,10 @@ independent work.
 - Big fixes go through plan skills. Hardcore does not implement
   them inline.
 - Use `audit-*` role briefs through delegation when supported. The
-  hardcore posture is added to each brief. Without delegation, apply
-  the briefs in the main agent and mark the review as non-independent.
+  hardcore posture is added to each brief. If delegation needs tmux
+  and is unavailable, use the runtime's background or child-agent
+  mechanism; only without any separate-context path, apply the briefs in
+  the main agent and mark the review as non-independent.
 - Verify each batch when the check is authorized and available. Report
   any unverified result.
 - **Bounded output.** Use focused queries and bounded excerpts. Capture large output only through tools available in the runtime; do not require a fixed tool, command, or path. Never paste an unbounded capture when a narrow result answers the question.
